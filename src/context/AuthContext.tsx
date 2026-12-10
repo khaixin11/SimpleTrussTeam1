@@ -4,7 +4,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { MOCK_USERS } from "../api/ticketApi";
+import { apiLogin, apiLogout, apiRegister } from "../api/authApi";
+import { MOCK_USERS, USE_MOCK } from "../api/ticketApi";
 import type { Role, User } from "../types/ticket";
 
 const SESSION_KEY = "ai_service_desk_user";
@@ -17,9 +18,13 @@ interface SignUpInput {
 }
 
 interface UpdateProfileInput {
-  name: string;
-  email: string;
+  name?: string;
+  email?: string;
   department?: string;
+  avatarUrl?: string;
+  phone?: string;
+  jobTitle?: string;
+  bio?: string;
 }
 
 interface AuthContextValue {
@@ -89,6 +94,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("Please enter both email and password.");
     }
 
+    if (!USE_MOCK) {
+      const signedIn = await apiLogin(trimmedEmail, password); // the real backend checks the password
+      persistSession(signedIn);
+      return signedIn;
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 240));
 
     if (trimmedEmail.toLowerCase() === "admin@simpletruss.com") {
@@ -120,6 +131,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function loginDemo(role: Role): Promise<User> {
+    if (!USE_MOCK) {
+      throw new Error("Demo accounts only work with mock data. Please log in with a real account.");
+    }
     await new Promise((resolve) => setTimeout(resolve, 180));
     const demoUser =
       MOCK_USERS.find((u) => u.role === role) ?? MOCK_USERS[0];
@@ -128,6 +142,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signup(input: SignUpInput): Promise<User> {
+    if (!USE_MOCK) {
+      const created = await apiRegister(input.name.trim(), input.email.trim(), input.password); // saved in the database
+      persistSession(created);
+      return created;
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 260));
     const accounts = readAccounts();
     const exists = accounts.some(
@@ -165,9 +185,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const updated: User = {
       ...user,
-      name: input.name.trim(),
-      email: input.email.trim(),
-      department: input.department?.trim() || undefined,
+      name: input.name !== undefined ? input.name.trim() : user.name,
+      email: input.email !== undefined ? input.email.trim() : user.email,
+      department:
+        input.department !== undefined
+          ? input.department.trim() || undefined
+          : user.department,
+      avatarUrl:
+        input.avatarUrl !== undefined ? input.avatarUrl || undefined : user.avatarUrl,
+      phone:
+        input.phone !== undefined ? input.phone.trim() || undefined : user.phone,
+      jobTitle:
+        input.jobTitle !== undefined
+          ? input.jobTitle.trim() || undefined
+          : user.jobTitle,
+      bio: input.bio !== undefined ? input.bio.trim() || undefined : user.bio,
     };
 
     persistSession(updated);
@@ -175,6 +207,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
+    if (!USE_MOCK) {
+      apiLogout();
+    }
     setUser(null);
     localStorage.removeItem(SESSION_KEY);
   }

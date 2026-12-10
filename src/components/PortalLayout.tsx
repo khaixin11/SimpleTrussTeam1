@@ -156,6 +156,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
               <Space size="small">
                 <Avatar
                   size="small"
+                  src={user.avatarUrl}
                   style={{
                     backgroundColor: "#eef2ff",
                     color: "#4338ca",

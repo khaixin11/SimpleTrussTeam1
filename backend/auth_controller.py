@@ -47,4 +47,4 @@ class AuthController:
 
     # GET /auth/me -> the logged-in user, or 401
     def me(self, request: Request, credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
-        return self.current_user(request, credentials).to_dict()
+        return self.current_user(request, credentials).to_private_dict()

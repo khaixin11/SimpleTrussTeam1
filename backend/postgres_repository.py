@@ -4,9 +4,10 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 from models import Ticket, User
 
-# A ticket joined with its assignee, so one query returns everything
-TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_email, u.password_hash AS u_hash
-    FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id"""
+# A ticket joined with its assignee (u) and the person who opened it (c), so one query returns everything
+TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_email, u.password_hash AS u_hash,
+    c.name AS c_name, c.role AS c_role
+    FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users c ON c.id = t.created_by"""
 
 
 class PostgresRepository:
@@ -40,11 +41,13 @@ class PostgresRepository:
             id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             title TEXT NOT NULL,
             description TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Others',
             status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
             created_by BIGINT NOT NULL REFERENCES users(id),
             assignee_id BIGINT REFERENCES users(id),
             ai_result JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Others'")  # for tickets tables made before category existed
 
     # Close the connections (used by the tests)
     def close(self):
@@ -79,7 +82,8 @@ class PostgresRepository:
         assignee = None
         if row["assignee_id"] is not None:
             assignee = User(str(row["assignee_id"]), row["u_name"], row["u_role"], row["u_email"], row["u_hash"])
-        ticket = Ticket(str(row["id"]), row["title"], row["description"], assignee, row["ai_result"], str(row["created_by"]))
+        ticket = Ticket(str(row["id"]), row["title"], row["description"], assignee, row["ai_result"], str(row["created_by"]), row["category"])
+        ticket.creator = User(str(row["created_by"]), row["c_name"], row["c_role"])
         ticket.status = row["status"]
         ticket.created_at = row["created_at"].isoformat()
         return ticket
@@ -120,8 +124,8 @@ class PostgresRepository:
         assignee_id = ticket.assignee.id if ticket.assignee else None
         if ticket.id is None:
             new_id = self.insert(
-                "INSERT INTO tickets (title, description, status, created_by, assignee_id, ai_result, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                (ticket.title, ticket.description, ticket.status, ticket.created_by, assignee_id, Jsonb(ticket.ai_result), ticket.created_at),
+                "INSERT INTO tickets (title, description, category, status, created_by, assignee_id, ai_result, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (ticket.title, ticket.description, ticket.category, ticket.status, ticket.created_by, assignee_id, Jsonb(ticket.ai_result), ticket.created_at),
             )
             ticket.id = str(new_id)
         else:

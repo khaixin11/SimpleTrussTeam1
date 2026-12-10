@@ -26,7 +26,7 @@ class AuthService:
     def make_token(self, user):
         token = secrets.token_hex(16)
         self.repo.save_token(token, user.id)
-        return {"token": token, "user": user.to_dict()}
+        return {"token": token, "user": user.to_private_dict()}
 
     # Create a Client account and log it in; ValueError if the email is taken (the database checks)
     def register(self, name, email, password):

@@ -12,7 +12,8 @@ Role = Literal["Admin", "Client"]
 class TicketCreateRequest(BaseModel):
     title: str = Field(min_length=1)
     description: str = Field(min_length=1)
-    assigneeId: Optional[str] = None  # the frontend's create form can pick an assignee
+    category: str = Field(default="Others", min_length=1, max_length=60)  # picked on the create form
+    assigneeId: Optional[str] = None  # only an Admin's choice is used
 
 
 # JSON the client sends to update a ticket (both fields optional; "" = unassign)
@@ -21,11 +22,12 @@ class TicketUpdateRequest(BaseModel):
     assigneeId: Optional[str] = None
 
 
-# JSON shape of a user
+# JSON shape of a user (email is filled in only for your own login / register / me replies)
 class UserView(BaseModel):
     id: str
     name: str
     role: str
+    email: Optional[str] = None
 
 
 # JSON an Admin sends to change someone's role
@@ -64,7 +66,9 @@ class TicketView(BaseModel):
     id: str
     title: str
     description: str
+    category: str = "Others"
     status: Status
+    createdBy: Optional[UserView] = None
     assignee: Optional[UserView] = None
     aiResult: Optional[AIResultView] = None
     createdAt: str

@@ -29,6 +29,7 @@ class TicketRepository:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
             description TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Others',
             status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
             created_by INTEGER NOT NULL REFERENCES users(id),
             assignee_id INTEGER REFERENCES users(id),
@@ -66,7 +67,8 @@ class TicketRepository:
 
     # Turn a tickets row into a Ticket object, including its assignee
     def row_to_ticket(self, row):
-        ticket = Ticket(str(row["id"]), row["title"], row["description"], self.get_user(row["assignee_id"]), json.loads(row["ai_result"]), str(row["created_by"]))
+        ticket = Ticket(str(row["id"]), row["title"], row["description"], self.get_user(row["assignee_id"]), json.loads(row["ai_result"]), str(row["created_by"]), row["category"])
+        ticket.creator = self.get_user(row["created_by"])
         ticket.status = row["status"]
         ticket.created_at = row["created_at"]
         return ticket
@@ -106,8 +108,8 @@ class TicketRepository:
         ai_json = json.dumps(ticket.ai_result)
         if ticket.id is None:
             new_id = self.execute(
-                "INSERT INTO tickets (title, description, status, created_by, assignee_id, ai_result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (ticket.title, ticket.description, ticket.status, ticket.created_by, assignee_id, ai_json, ticket.created_at),
+                "INSERT INTO tickets (title, description, category, status, created_by, assignee_id, ai_result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (ticket.title, ticket.description, ticket.category, ticket.status, ticket.created_by, assignee_id, ai_json, ticket.created_at),
             )
             ticket.id = str(new_id)
         else:

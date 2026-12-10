@@ -36,7 +36,8 @@ class TicketService:
     # Make a new Open ticket owned by `user` and attach the AI result. Only an Admin can pick an assignee.
     def create_ticket(self, data, user, simulate_ai_failure=False):
         assignee = self.find_user(data.assigneeId) if user.is_admin() else None
-        ticket = Ticket(None, data.title, data.description, assignee=assignee, created_by=user.id)  # the database gives it an id
+        ticket = Ticket(None, data.title, data.description, assignee=assignee, created_by=user.id, category=data.category)  # the database gives it an id
+        ticket.creator = user
         ticket.ai_result = self.ai.analyze(data.title, data.description, simulate_ai_failure)
         self.repo.save_ticket(ticket)
         return ticket

@@ -14,9 +14,13 @@ class User:
     def is_admin(self):
         return self.role == "Admin"
 
-    # Turn the user into a plain dict for JSON (never includes the password)
+    # Turn the user into a plain dict for JSON (never includes the password or the email)
     def to_dict(self):
         return {"id": self.id, "name": self.name, "role": self.role}
+
+    # Same, plus the email. Only used for the user's own login / register / me replies.
+    def to_private_dict(self):
+        return {**self.to_dict(), "email": self.email}
 
 
 class Ticket:
@@ -27,14 +31,16 @@ class Ticket:
         "Completed": [],
     }
 
-    def __init__(self, id, title, description, assignee=None, ai_result=None, created_by=None):
+    def __init__(self, id, title, description, assignee=None, ai_result=None, created_by=None, category="Others"):
         self.id = id  # None until the repository saves a new ticket
         self.title = title
         self.description = description
+        self.category = category  # chosen on the create form, e.g. "Network & Wi-Fi"
         self.status = "Open"
         self.assignee = assignee  # a User object or None
         self.ai_result = ai_result  # a dict from AIService
         self.created_by = created_by  # id of the user who opened the ticket
+        self.creator = None  # the same person as a User object (the repository fills it in)
         self.created_at = datetime.now(timezone.utc).isoformat()  # always UTC, so every database stores the same moment
 
     # Change status only if the rules allow it, otherwise raise ValueError
@@ -49,7 +55,9 @@ class Ticket:
             "id": self.id,
             "title": self.title,
             "description": self.description,
+            "category": self.category,
             "status": self.status,
+            "createdBy": self.creator.to_dict() if self.creator else None,
             "assignee": self.assignee.to_dict() if self.assignee else None,
             "aiResult": self.ai_result,
             "createdAt": self.created_at,

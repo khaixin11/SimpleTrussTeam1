@@ -9,9 +9,17 @@ import type {
   UpdateTicketPayload,
   User,
 } from "../types/ticket";
+import { clearSession, getToken } from "./authApi";
 
-const USE_MOCK = true;
+// Mock data by default. Start the UI with VITE_USE_MOCK=false to use the real backend (and Supabase) instead.
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
 const BASE_URL = "http://localhost:8000";
+
+// Every real request carries the login token; the backend answers 401 without it
+function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 export const MOCK_USERS: User[] = [
   {
@@ -183,7 +191,7 @@ function delay(ms = 220): Promise<void> {
 
 function mapBackendUser(raw: unknown): User {
   const data = (raw ?? {}) as Record<string, unknown>;
-  const roleValue = data.role === "admin" ? "admin" : "user";
+  const roleValue = String(data.role ?? "").toLowerCase() === "admin" ? "admin" : "user";  // backend says "Admin" / "Client"
   return {
     id: String(data.id ?? data.user_id ?? ""),
     name: String(data.name ?? data.full_name ?? "Unknown User"),
@@ -207,6 +215,16 @@ function mapBackendAttachment(raw: unknown): Attachment {
   };
 }
 
+// The backend sends aiResult as {category, summary, fallbackUsed}; the UI shows it as one line of text
+function formatAiResult(value: unknown): string {
+  if (value && typeof value === "object") {
+    const ai = value as Record<string, unknown>;
+    const category = String(ai.category ?? "Unclassified");
+    return ai.fallbackUsed ? `${category} (AI unavailable)` : category;
+  }
+  return String(value ?? "Unclassified (AI unavailable)");
+}
+
 export function mapBackendTicket(raw: unknown): Ticket {
   const data = (raw ?? {}) as Record<string, unknown>;
   const rawAssignee = data.assignee ?? data.assigned_to ?? null;
@@ -223,9 +241,7 @@ export function mapBackendTicket(raw: unknown): Ticket {
     status: (data.status as TicketStatus) ?? "Open",
     createdBy: mapBackendUser(rawCreatedBy),
     assignee: rawAssignee ? mapBackendUser(rawAssignee) : null,
-    aiResult: String(
-      data.aiResult ?? data.ai_result ?? "Unclassified (AI unavailable)"
-    ),
+    aiResult: formatAiResult(data.aiResult ?? data.ai_result),
     attachments: rawAttachments,
     createdAt: String(
       data.createdAt ?? data.created_at ?? new Date().toISOString()
@@ -279,6 +295,11 @@ function readCurrentMockUser(): User {
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
+    if (response.status === 401) {
+      // The login token is missing or expired: forget it and go back to the login page
+      clearSession();
+      window.location.assign("/login");
+    }
     let message = `Request failed with status ${response.status}`;
     try {
       const errorBody = await response.json();
@@ -334,7 +355,7 @@ export async function getAuditLogs(): Promise<AuditLogEntry[]> {
     await delay(180);
     return mockAuditLogs.map((entry) => ({ ...entry }));
   }
-  const response = await fetch(`${BASE_URL}/audit-logs`);
+  const response = await fetch(`${BASE_URL}/audit-logs`, { headers: authHeaders() });
   const data = await handleResponse<unknown[]>(response);
   return data.map(mapBackendAuditLog);
 }
@@ -344,7 +365,7 @@ export async function getUsers(): Promise<User[]> {
     await delay(150);
     return [...MOCK_USERS];
   }
-  const response = await fetch(`${BASE_URL}/users`);
+  const response = await fetch(`${BASE_URL}/users`, { headers: authHeaders() });
   const data = await handleResponse<unknown[]>(response);
   return data.map(mapBackendUser);
 }
@@ -354,7 +375,7 @@ export async function getTickets(): Promise<Ticket[]> {
     await delay(220);
     return mockTickets.map((ticket) => ({ ...ticket }));
   }
-  const response = await fetch(`${BASE_URL}/tickets`);
+  const response = await fetch(`${BASE_URL}/tickets`, { headers: authHeaders() });
   const data = await handleResponse<unknown[]>(response);
   return data.map(mapBackendTicket);
 }
@@ -368,7 +389,9 @@ export async function getTicketById(id: string): Promise<Ticket> {
     }
     return { ...ticket };
   }
-  const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`);
+  const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {
+    headers: authHeaders(),
+  });
   const data = await handleResponse<unknown>(response);
   return mapBackendTicket(data);
 }
@@ -425,29 +448,17 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
     return { ...newTicket };
   }
 
-  let response: Response;
-  if (payload.file) {
-    const formData = new FormData();
-    formData.append("title", payload.title);
-    formData.append("description", payload.description);
-    formData.append("category", payload.category);
-    formData.append("file", payload.file);
-
-    response = await fetch(`${BASE_URL}/tickets`, {
-      method: "POST",
-      body: formData,
-    });
-  } else {
-    response = await fetch(`${BASE_URL}/tickets`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: payload.title,
-        description: payload.description,
-        category: payload.category,
-      }),
-    });
-  }
+  // The backend takes JSON and saves the ticket in the database. It does not store file attachments yet,
+  // so payload.file is not sent.
+  const response = await fetch(`${BASE_URL}/tickets`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+    }),
+  });
 
   const data = await handleResponse<unknown>(response);
   return mapBackendTicket(data);
@@ -520,7 +531,7 @@ export async function updateTicket(
 
   const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(payload),
   });
   const data = await handleResponse<unknown>(response);
