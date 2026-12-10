@@ -26,7 +26,7 @@ class AuthService:
     def make_token(self, user):
         token = secrets.token_hex(16)
         self.repo.save_token(token, user.id)
-        return {"token": token, "user": user.to_dict()}
+        return {"token": token, "user": user.to_private_dict()}
 
     # Create a Client account and log it in; ValueError if the email is taken (the database checks)
     def register(self, name, email, password):
@@ -57,6 +57,31 @@ class AuthService:
     # Forget the token so it cannot be used again
     def logout(self, token):
         self.repo.delete_token(token)
+
+    # Change the user's name, email and profile details. `changes` holds only the fields the client sent;
+    # an empty text clears an optional field. ValueError if the email belongs to someone else or the photo is not an image.
+    def update_profile(self, user, changes):
+        name = (changes.get("name") or "").strip()
+        if name:
+            user.name = name
+        email = (changes.get("email") or "").strip().lower()
+        if email:
+            user.email = email
+        for key, attribute in (("department", "department"), ("phone", "phone"), ("jobTitle", "job_title"), ("bio", "bio"), ("avatarUrl", "avatar_url")):
+            if key in changes:
+                setattr(user, attribute, (changes[key] or "").strip() or None)
+        if user.avatar_url and not user.avatar_url.startswith("data:image/"):
+            raise ValueError("The profile photo must be an image")
+        self.repo.update_user_profile(user)
+        return user
+
+    # Set a new password after checking the current one, and log the user out of every other device.
+    # ValueError if the current password is wrong.
+    def change_password(self, user, current_password, new_password, keep_token):
+        if not self.check_password(current_password, user.password_hash):
+            raise ValueError("Your current password is incorrect")
+        self.repo.update_user_password(user.id, self.hash_password(new_password))
+        self.repo.delete_other_tokens(user.id, keep_token)
 
     # The user for a token, or KeyError if the token is unknown or expired
     def get_user_from_token(self, token):
