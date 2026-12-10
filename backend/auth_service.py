@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import secrets
 from models import User
+from views import validate_registration_email
 
 ITERATIONS = 600000  # hashing is slow on purpose; the number is stored in each hash so it can change later
 
@@ -64,9 +65,9 @@ class AuthService:
         name = (changes.get("name") or "").strip()
         if name:
             user.name = name
-        email = (changes.get("email") or "").strip().lower()
-        if email:
-            user.email = email
+        email = (changes.get("email") or "").strip()
+        if email and email != (user.email or ""):
+            user.email = validate_registration_email(email)
         for key, attribute in (("department", "department"), ("phone", "phone"), ("jobTitle", "job_title"), ("bio", "bio"), ("avatarUrl", "avatar_url")):
             if key in changes:
                 setattr(user, attribute, (changes[key] or "").strip() or None)

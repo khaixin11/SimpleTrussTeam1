@@ -1,4 +1,9 @@
-import { LockOutlined, UploadOutlined } from "@ant-design/icons";
+import {
+  CheckCircleFilled,
+  CloseCircleOutlined,
+  LockOutlined,
+  UploadOutlined,
+} from "@ant-design/icons";
 import {
   App,
   Avatar,
@@ -16,7 +21,13 @@ import {
   theme,
 } from "antd";
 import { useState } from "react";
+import { USE_MOCK } from "../../api/ticketApi";
 import { useAuth } from "../../context/AuthContext";
+import {
+  getPasswordChecks,
+  validateFullName,
+  validateStrongPassword,
+} from "../../utils/validation";
 
 interface ProfileFormValues {
   name: string;
@@ -25,6 +36,7 @@ interface ProfileFormValues {
   department?: string;
   phone?: string;
   bio?: string;
+  currentPassword?: string;
   newPassword?: string;
   confirmNewPassword?: string;
 }
@@ -42,6 +54,8 @@ export function UserProfilePage() {
   const { message } = App.useApp();
   const { token } = theme.useToken();
   const [form] = Form.useForm<ProfileFormValues>();
+  const watchedNewPassword = Form.useWatch("newPassword", form) ?? "";
+  const newPasswordChecks = getPasswordChecks(watchedNewPassword);
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl);
   const [showPasswordFields, setShowPasswordFields] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -55,6 +69,14 @@ export function UserProfilePage() {
     .toUpperCase();
 
   function handleAvatarUpload(file: File): boolean {
+    if (!file.type.startsWith("image/")) {
+      message.error("Please select an image file (PNG, JPG, etc.).");
+      return false;
+    }
+    if (file.size > 500 * 1024) {
+      message.error("Please choose a photo under 500 KB.");
+      return false;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") setAvatarUrl(reader.result);
@@ -67,18 +89,22 @@ export function UserProfilePage() {
     setSaving(true);
     try {
       await updateProfile({
-        name: values.name,
-        email: values.email,
-        avatarUrl,
+        name: values.name.trim(),
+        avatarUrl: avatarUrl ?? "",
         jobTitle: values.jobTitle,
         department: values.department,
         phone: values.phone,
         bio: values.bio,
+        currentPassword: values.currentPassword,
         newPassword: values.newPassword,
       });
       message.success("Profile updated successfully!");
       setShowPasswordFields(false);
-      form.setFieldsValue({ newPassword: undefined, confirmNewPassword: undefined });
+      form.setFieldsValue({
+        currentPassword: undefined,
+        newPassword: undefined,
+        confirmNewPassword: undefined,
+      });
     } catch (error) {
       message.error(
         error instanceof Error ? error.message : "Failed to update profile."
@@ -89,7 +115,11 @@ export function UserProfilePage() {
   }
 
   function cancelPasswordChange() {
-    form.setFieldsValue({ newPassword: undefined, confirmNewPassword: undefined });
+    form.setFieldsValue({
+      currentPassword: undefined,
+      newPassword: undefined,
+      confirmNewPassword: undefined,
+    });
     setShowPasswordFields(false);
   }
 
@@ -107,11 +137,19 @@ export function UserProfilePage() {
       <Row gutter={[24, 24]} align="top">
         <Col xs={24} md={8}>
           <Card style={{ textAlign: "center" }}>
-            <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Space
+              direction="vertical"
+              size="middle"
+              style={{ width: "100%" }}
+            >
               <Avatar
                 size={104}
                 src={avatarUrl}
-                style={{ backgroundColor: token.colorPrimaryBg, color: token.colorPrimary, fontSize: 32 }}
+                style={{
+                  backgroundColor: token.colorPrimaryBg,
+                  color: token.colorPrimary,
+                  fontSize: 32,
+                }}
               >
                 {initials}
               </Avatar>
@@ -124,7 +162,9 @@ export function UserProfilePage() {
                   <Button icon={<UploadOutlined />}>Upload Photo</Button>
                 </Upload>
                 {avatarUrl && (
-                  <Button onClick={() => setAvatarUrl(undefined)}>Remove</Button>
+                  <Button onClick={() => setAvatarUrl(undefined)}>
+                    Remove
+                  </Button>
                 )}
               </Space>
               <div>
@@ -168,8 +208,14 @@ export function UserProfilePage() {
                 name="name"
                 label="Full Name"
                 rules={[
-                  { required: true, message: "Full name is required." },
-                  { whitespace: true, message: "Full name cannot be blank." },
+                  {
+                    validator(_, value) {
+                      const err = validateFullName(String(value ?? ""));
+                      return err
+                        ? Promise.reject(new Error(err))
+                        : Promise.resolve();
+                    },
+                  },
                 ]}
               >
                 <Input disabled={saving} />
@@ -210,42 +256,145 @@ export function UserProfilePage() {
               <Form.Item>
                 {showPasswordFields ? (
                   <Space direction="vertical" style={{ width: "100%" }}>
+                    {!USE_MOCK && (
+                      <Form.Item
+                        name="currentPassword"
+                        label="Current Password"
+                        rules={[
+                          {
+                            required: true,
+                            message:
+                              "Enter your current password to set a new one.",
+                          },
+                        ]}
+                      >
+                        <Input.Password
+                          autoComplete="current-password"
+                          disabled={saving}
+                        />
+                      </Form.Item>
+                    )}
                     <Form.Item
                       name="newPassword"
                       label="New Password"
                       rules={[
-                        { required: true, message: "Enter a new password." },
-                        { min: 6, message: "Password must be at least 6 characters." },
+                        {
+                          validator(_, value) {
+                            const err = validateStrongPassword(
+                              String(value ?? "")
+                            );
+                            return err
+                              ? Promise.reject(new Error(err))
+                              : Promise.resolve();
+                          },
+                        },
                       ]}
                     >
-                      <Input.Password autoComplete="new-password" disabled={saving} />
+                      <Input.Password
+                        autoComplete="new-password"
+                        placeholder="8+ chars, upper, lower, number, special"
+                        disabled={saving}
+                      />
                     </Form.Item>
+                    <div
+                      style={{
+                        marginTop: -12,
+                        marginBottom: 12,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        background: token.colorFillAlter,
+                        border: `1px solid ${token.colorBorderSecondary}`,
+                      }}
+                    >
+                      <Space direction="vertical" size={2}>
+                        {[
+                          {
+                            met: newPasswordChecks.minLength,
+                            label: "At least 8 characters",
+                          },
+                          {
+                            met: newPasswordChecks.hasUpper,
+                            label: "One uppercase letter (A-Z)",
+                          },
+                          {
+                            met: newPasswordChecks.hasLower,
+                            label: "One lowercase letter (a-z)",
+                          },
+                          {
+                            met: newPasswordChecks.hasNumber,
+                            label: "One number (0-9)",
+                          },
+                          {
+                            met: newPasswordChecks.hasSpecial,
+                            label: "One special character (!@#$%^&*)",
+                          },
+                        ].map((item) => (
+                          <Space
+                            key={item.label}
+                            size={6}
+                            style={{ fontSize: 12 }}
+                          >
+                            {item.met ? (
+                              <CheckCircleFilled
+                                style={{ color: token.colorSuccess }}
+                              />
+                            ) : (
+                              <CloseCircleOutlined
+                                style={{ color: token.colorTextTertiary }}
+                              />
+                            )}
+                            <Typography.Text
+                              style={{
+                                fontSize: 12,
+                                color: item.met
+                                  ? token.colorSuccess
+                                  : token.colorTextSecondary,
+                              }}
+                            >
+                              {item.label}
+                            </Typography.Text>
+                          </Space>
+                        ))}
+                      </Space>
+                    </div>
                     <Form.Item
                       name="confirmNewPassword"
                       label="Confirm New Password"
                       dependencies={["newPassword"]}
                       rules={[
-                        { required: true, message: "Confirm your new password." },
+                        {
+                          required: true,
+                          message: "Confirm your new password.",
+                        },
                         ({ getFieldValue }) => ({
                           validator(_, value) {
-                            if (!value || getFieldValue("newPassword") === value) {
+                            if (
+                              !value ||
+                              getFieldValue("newPassword") === value
+                            ) {
                               return Promise.resolve();
                             }
-                            return Promise.reject(new Error("Passwords do not match."));
+                            return Promise.reject(
+                              new Error("Passwords do not match.")
+                            );
                           },
                         }),
                       ]}
                     >
-                      <Input.Password autoComplete="new-password" disabled={saving} />
+                      <Input.Password
+                        autoComplete="new-password"
+                        disabled={saving}
+                      />
                     </Form.Item>
                     <Button onClick={cancelPasswordChange} disabled={saving}>
-                      Cancel
+                      Cancel Password Change
                     </Button>
                   </Space>
                 ) : (
                   <Button
                     icon={<LockOutlined />}
                     onClick={() => setShowPasswordFields(true)}
+                    disabled={saving}
                   >
                     Change Password
                   </Button>

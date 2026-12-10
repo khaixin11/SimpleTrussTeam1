@@ -1,5 +1,57 @@
+import re
 from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+EMAIL_LOCAL_PATTERN = re.compile(r"^[a-z0-9]+$")
+EMAIL_DOMAIN_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$")
+
+
+def validate_full_name(value: str) -> str:
+    trimmed = value.strip()
+    if not trimmed:
+        raise ValueError("Full name is required.")
+    if any(ch.isdigit() for ch in trimmed):
+        raise ValueError("Full name cannot contain numbers.")
+    if not any(ch.isalpha() for ch in trimmed):
+        raise ValueError("Full name must contain letters.")
+    if not all(ch.isalpha() or ch in (" ", "-", "'") for ch in trimmed):
+        raise ValueError("Full name can only contain letters, spaces, hyphens, or apostrophes.")
+    return trimmed
+
+
+def validate_registration_email(value: str) -> str:
+    trimmed = value.strip()
+    if not trimmed:
+        raise ValueError("Email is required.")
+    if any(ch.isspace() for ch in trimmed):
+        raise ValueError("Email cannot contain spaces.")
+    if any(ch.isupper() for ch in trimmed):
+        raise ValueError("Email must contain only lowercase characters.")
+    if trimmed.count("@") != 1:
+        raise ValueError("Please enter a valid email address.")
+    local, domain = trimmed.split("@", 1)
+    if not local or not EMAIL_LOCAL_PATTERN.fullmatch(local):
+        raise ValueError("Email cannot contain special characters (such as '.') before '@'.")
+    if not EMAIL_DOMAIN_PATTERN.fullmatch(domain):
+        raise ValueError("Please enter a valid lowercase email domain (e.g. user@example.com).")
+    return trimmed
+
+
+def validate_strong_password(value: str) -> str:
+    missing = []
+    if len(value) < 8:
+        missing.append("at least 8 characters")
+    if not any(ch.isupper() for ch in value):
+        missing.append("an uppercase letter (A-Z)")
+    if not any(ch.islower() for ch in value):
+        missing.append("a lowercase letter (a-z)")
+    if not any(ch.isdigit() for ch in value):
+        missing.append("a number (0-9)")
+    if not re.search(r"[^A-Za-z0-9\s]", value):
+        missing.append("a special character (e.g. !@#$%^&*)")
+    if missing:
+        raise ValueError("Password must include " + ", ".join(missing) + ".")
+    return value
 
 # Only these status values are accepted; anything else gets a 422
 Status = Literal["Open", "In Progress", "Completed", "Closed"]
@@ -54,26 +106,53 @@ class RoleUpdateRequest(BaseModel):
 
 # JSON the client sends to register (everyone who registers starts as a Client)
 class RegisterRequest(BaseModel):
-    name: str = Field(min_length=1)
-    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    password: str = Field(min_length=6)
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        return validate_full_name(value)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return validate_registration_email(value)
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str) -> str:
+        return validate_strong_password(value)
 
 
 # JSON the "Edit Profile" page sends. Only the fields that are sent change; an empty text clears an optional field.
 class ProfileUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    email: Optional[str] = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    email: Optional[str] = Field(default=None, max_length=254)
     department: Optional[str] = Field(default=None, max_length=100)
     phone: Optional[str] = Field(default=None, max_length=40)
     jobTitle: Optional[str] = Field(default=None, max_length=100)
     bio: Optional[str] = Field(default=None, max_length=1000)
     avatarUrl: Optional[str] = Field(default=None, max_length=700_000)  # a small picture as a data URL (about 500 KB at most)
 
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return validate_full_name(value)
+
 
 # JSON for changing your own password
 class PasswordChangeRequest(BaseModel):
     currentPassword: str
-    newPassword: str = Field(min_length=6)
+    newPassword: str = Field(min_length=1, max_length=128)
+
+    @field_validator("newPassword")
+    @classmethod
+    def check_new_password(cls, value: str) -> str:
+        return validate_strong_password(value)
 
 
 # JSON the client sends to log in

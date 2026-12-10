@@ -31,6 +31,22 @@ function toUser(raw: Record<string, unknown>): User {
   };
 }
 
+function extractErrorMessage(errorBody: unknown, fallback: string): string {
+  if (errorBody && typeof errorBody === "object" && "detail" in errorBody) {
+    const detail = (errorBody as { detail: unknown }).detail;
+    if (typeof detail === "string" && detail.trim()) {
+      return detail;
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const first = detail[0] as { msg?: unknown };
+      if (typeof first?.msg === "string" && first.msg.trim()) {
+        return first.msg.replace(/^Value error,\s*/i, "");
+      }
+    }
+  }
+  return fallback;
+}
+
 async function post(path: string, body: object): Promise<User> {
   let response: Response;
   try {
@@ -44,12 +60,10 @@ async function post(path: string, body: object): Promise<User> {
   }
 
   if (!response.ok) {
-    // 401 and 409 send a text "detail"; 422 (bad input) sends a list, so use our own text
     const errorBody = await response.json().catch(() => null);
-    if (typeof errorBody?.detail === "string") {
-      throw new Error(errorBody.detail);
-    }
-    throw new Error("Please enter a valid email and a password of at least 6 characters.");
+    throw new Error(
+      extractErrorMessage(errorBody, "Please check the values you entered.")
+    );
   }
 
   const data = (await response.json()) as { token: string; user: Record<string, unknown> };
@@ -85,7 +99,9 @@ async function authed(path: string, method: string, body: object): Promise<Recor
   }
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null);
-    throw new Error(typeof errorBody?.detail === "string" ? errorBody.detail : "Please check the values you entered.");
+    throw new Error(
+      extractErrorMessage(errorBody, "Please check the values you entered.")
+    );
   }
   return response.status === 204 ? null : ((await response.json()) as Record<string, unknown>);
 }

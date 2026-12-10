@@ -177,7 +177,9 @@ export function AdminTicketDetailPage() {
                     <Tag>{ticket.category}</Tag>
                   </Descriptions.Item>
                   <Descriptions.Item label="Submitted By">
-                    {ticket.createdBy.name} ({ticket.createdBy.email})
+                    {ticket.createdBy.email
+                      ? `${ticket.createdBy.name} (${ticket.createdBy.email})`
+                      : ticket.createdBy.name}
                   </Descriptions.Item>
                   <Descriptions.Item label="Created At">
                     {new Date(ticket.createdAt).toLocaleString()}
