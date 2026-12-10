@@ -448,3 +448,8 @@ class RAGService:
             "chunkCount": len(corpus),
             "searchMode": "hybrid",
         }
+
+
+# Re-export help-article suggestion RAG helper for backend/ai_controller.py (POST /ai/suggest)
+from suggest_service import KNOWLEDGE_BASE, suggest_solution  # noqa: E402, F401
+

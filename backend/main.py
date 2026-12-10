@@ -11,6 +11,7 @@ from ticket_service import TicketService
 from auth_service import AuthService
 from auth_controller import AuthController
 from controller import TicketController
+from ai_controller import AIController
 
 log = logging.getLogger(__name__)
 
@@ -62,3 +63,4 @@ controller = TicketController(ticket_service, auth_controller.current_user)
 
 app.include_router(controller.router)
 app.include_router(auth_controller.router)
+app.include_router(AIController().router)

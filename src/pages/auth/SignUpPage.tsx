@@ -1,4 +1,10 @@
-import { LockOutlined, MailOutlined, UserOutlined } from "@ant-design/icons";
+import {
+  CheckCircleFilled,
+  CloseCircleOutlined,
+  LockOutlined,
+  MailOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
 import {
   Alert,
   App,
@@ -13,6 +19,12 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AuthSplitLayout } from "../../components/AuthSplitLayout";
 import { useAuth } from "../../context/AuthContext";
+import {
+  getPasswordChecks,
+  validateFullName,
+  validateRegistrationEmail,
+  validateStrongPassword,
+} from "../../utils/validation";
 
 interface SignUpFormValues {
   name: string;
@@ -28,14 +40,16 @@ export function SignUpPage() {
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [passwordValue, setPasswordValue] = useState("");
+  const passwordChecks = getPasswordChecks(passwordValue);
 
   async function handleSubmit(values: SignUpFormValues) {
     setSubmitting(true);
     setError(null);
     try {
       await signup({
-        name: values.name,
-        email: values.email,
+        name: values.name.trim(),
+        email: values.email.trim(),
         password: values.password,
       });
       message.success("Account created successfully");
@@ -87,8 +101,12 @@ export function SignUpPage() {
           name="name"
           label="Full Name"
           rules={[
-            { required: true, message: "Please enter your full name." },
-            { whitespace: true, message: "Name cannot be blank." },
+            {
+              validator: (_, value) => {
+                const err = validateFullName(String(value ?? ""));
+                return err ? Promise.reject(new Error(err)) : Promise.resolve();
+              },
+            },
           ]}
         >
           <Input
@@ -102,14 +120,19 @@ export function SignUpPage() {
         <Form.Item
           name="email"
           label="Work Email"
+          extra="Lowercase letters and numbers only before '@' (no '.' or special characters)."
           rules={[
-            { required: true, message: "Please enter your work email." },
-            { type: "email", message: "Please enter a valid email address." },
+            {
+              validator: (_, value) => {
+                const err = validateRegistrationEmail(String(value ?? ""));
+                return err ? Promise.reject(new Error(err)) : Promise.resolve();
+              },
+            },
           ]}
         >
           <Input
             prefix={<MailOutlined style={{ color: token.colorTextSecondary }} />}
-            placeholder="you@company.com"
+            placeholder="jordanlee@company.com"
             autoComplete="email"
             disabled={submitting}
           />
@@ -119,17 +142,58 @@ export function SignUpPage() {
           name="password"
           label="Password"
           rules={[
-            { required: true, message: "Please enter a password." },
-            { min: 6, message: "Password must be at least 6 characters." },
+            {
+              validator: (_, value) => {
+                const err = validateStrongPassword(String(value ?? ""));
+                return err ? Promise.reject(new Error(err)) : Promise.resolve();
+              },
+            },
           ]}
         >
           <Input.Password
             prefix={<LockOutlined style={{ color: token.colorTextSecondary }} />}
-            placeholder="At least 6 characters"
+            placeholder="Min 8 chars, upper, lower, number & symbol"
             autoComplete="new-password"
             disabled={submitting}
+            onChange={(e) => setPasswordValue(e.target.value)}
           />
         </Form.Item>
+
+        <div
+          style={{
+            marginTop: -12,
+            marginBottom: 16,
+            padding: "8px 12px",
+            borderRadius: 8,
+            background: token.colorFillAlter,
+            border: `1px solid ${token.colorBorderSecondary}`,
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: "4px 12px",
+            fontSize: 12,
+          }}
+        >
+          {[
+            { ok: passwordChecks.minLength, label: "8+ characters" },
+            { ok: passwordChecks.hasUpper, label: "Uppercase (A-Z)" },
+            { ok: passwordChecks.hasLower, label: "Lowercase (a-z)" },
+            { ok: passwordChecks.hasNumber, label: "Number (0-9)" },
+            { ok: passwordChecks.hasSpecial, label: "Special (!@#$...)" },
+          ].map((item) => (
+            <span
+              key={item.label}
+              style={{
+                color: item.ok ? token.colorSuccess : token.colorTextSecondary,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              {item.ok ? <CheckCircleFilled /> : <CloseCircleOutlined />}
+              {item.label}
+            </span>
+          ))}
+        </div>
 
         <Form.Item
           name="confirmPassword"
