@@ -3,19 +3,33 @@ import {
   CustomerServiceOutlined,
   DownOutlined,
   LogoutOutlined,
+  MoonOutlined,
+  SunOutlined,
   UnorderedListOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Avatar, Button, Dropdown, Layout, Space, Tag, Typography } from "antd";
+import {
+  Avatar,
+  Button,
+  Dropdown,
+  Layout,
+  Space,
+  Tag,
+  Typography,
+  theme,
+} from "antd";
 import type { MenuProps } from "antd";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getHomePathForRole, useAuth } from "../context/AuthContext";
+import { useThemeMode } from "../context/ThemeContext";
 
 const { Header, Content } = Layout;
 
 export function PortalLayout({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
+  const { isDarkMode, toggleTheme } = useThemeMode();
+  const { token } = theme.useToken();
   const navigate = useNavigate();
 
   if (!user) {
@@ -94,11 +108,11 @@ export function PortalLayout({ children }: { children: ReactNode }) {
         ];
 
   return (
-    <Layout style={{ minHeight: "100vh", background: "#f5f5f5" }}>
+    <Layout style={{ minHeight: "100vh", background: token.colorBgLayout }}>
       <Header
         style={{
-          background: "#ffffff",
-          borderBottom: "1px solid #e5e7eb",
+          background: token.colorBgContainer,
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
           padding: "0 20px",
           position: "sticky",
           top: 0,
@@ -109,7 +123,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       >
         <div
           style={{
-            maxWidth: 1200,
+            maxWidth: 1280,
             margin: "0 auto",
             display: "flex",
             alignItems: "center",
@@ -124,7 +138,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
               display: "inline-flex",
               alignItems: "center",
               gap: 10,
-              color: "#0f172a",
+              color: token.colorText,
               fontWeight: 700,
               fontSize: 16,
               textDecoration: "none",
@@ -135,8 +149,8 @@ export function PortalLayout({ children }: { children: ReactNode }) {
                 width: 28,
                 height: 28,
                 borderRadius: 7,
-                background: "#2563eb",
-                color: "#ffffff",
+                background: token.colorPrimary,
+                color: token.colorTextLightSolid,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -151,35 +165,46 @@ export function PortalLayout({ children }: { children: ReactNode }) {
             </Tag>
           </Link>
 
-          <Dropdown menu={{ items: userMenuItems }} trigger={["click"]}>
-            <Button type="text" style={{ height: 40, padding: "0 8px" }}>
-              <Space size="small">
-                <Avatar
-                  size="small"
-                  style={{
-                    backgroundColor: "#eef2ff",
-                    color: "#4338ca",
-                    fontWeight: 600,
-                  }}
-                >
-                  {initials}
-                </Avatar>
-                <Typography.Text strong style={{ fontSize: 13 }}>
-                  {user.name}
-                </Typography.Text>
-                <DownOutlined style={{ fontSize: 11, color: "#64748b" }} />
-              </Space>
-            </Button>
-          </Dropdown>
+          <Space size="middle">
+            <Button
+              shape="circle"
+              aria-label={isDarkMode ? "Switch to light theme" : "Switch to dark theme"}
+              icon={isDarkMode ? <SunOutlined /> : <MoonOutlined />}
+              onClick={toggleTheme}
+            />
+            <Dropdown menu={{ items: userMenuItems }} trigger={["click"]}>
+              <Button type="text" style={{ height: 40, padding: "0 8px" }}>
+                <Space size="small">
+                  <Avatar
+                    size="small"
+                    src={user.avatarUrl}
+                    style={{
+                      backgroundColor: token.colorPrimaryBg,
+                      color: token.colorPrimary,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {initials}
+                  </Avatar>
+                  <Typography.Text strong style={{ fontSize: 13 }}>
+                    {user.name}
+                  </Typography.Text>
+                  <DownOutlined
+                    style={{ fontSize: 11, color: token.colorTextSecondary }}
+                  />
+                </Space>
+              </Button>
+            </Dropdown>
+          </Space>
         </div>
       </Header>
 
       <Content
         style={{
           width: "100%",
-          maxWidth: 1200,
+          maxWidth: 1280,
           margin: "0 auto",
-          padding: "28px 20px 48px",
+          padding: "28px 24px 24px",
         }}
       >
         {children}

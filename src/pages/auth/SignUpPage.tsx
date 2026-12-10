@@ -4,10 +4,10 @@ import {
   MailOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Card, Form, Input, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Typography, theme } from "antd";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getHomePathForRole, useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/AuthContext";
 
 interface SignUpFormValues {
   name: string;
@@ -19,6 +19,7 @@ interface SignUpFormValues {
 export function SignUpPage() {
   const { signup } = useAuth();
   const { message } = App.useApp();
+  const { token } = theme.useToken();
   const navigate = useNavigate();
 
   const [submitting, setSubmitting] = useState(false);
@@ -28,13 +29,13 @@ export function SignUpPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const createdUser = await signup({
+      await signup({
         name: values.name,
         email: values.email,
         password: values.password,
       });
       message.success("Account created successfully");
-      navigate(getHomePathForRole(createdUser.role), { replace: true });
+      navigate("/user/home", { replace: true });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to create account."
@@ -47,7 +48,7 @@ export function SignUpPage() {
     <div
       style={{
         minHeight: "100vh",
-        background: "#f5f5f5",
+        background: token.colorBgLayout,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -68,8 +69,8 @@ export function SignUpPage() {
               width: 44,
               height: 44,
               borderRadius: 10,
-              background: "#2563eb",
-              color: "#ffffff",
+              background: token.colorPrimary,
+              color: token.colorTextLightSolid,
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
@@ -110,7 +111,7 @@ export function SignUpPage() {
             ]}
           >
             <Input
-              prefix={<UserOutlined style={{ color: "#94a3b8" }} />}
+              prefix={<UserOutlined style={{ color: token.colorTextSecondary }} />}
               placeholder="Jordan Lee"
               size="large"
               disabled={submitting}
@@ -126,7 +127,7 @@ export function SignUpPage() {
             ]}
           >
             <Input
-              prefix={<MailOutlined style={{ color: "#94a3b8" }} />}
+              prefix={<MailOutlined style={{ color: token.colorTextSecondary }} />}
               placeholder="jordan@company.com"
               size="large"
               disabled={submitting}
@@ -142,7 +143,7 @@ export function SignUpPage() {
             ]}
           >
             <Input.Password
-              prefix={<LockOutlined style={{ color: "#94a3b8" }} />}
+              prefix={<LockOutlined style={{ color: token.colorTextSecondary }} />}
               placeholder="At least 6 characters"
               size="large"
               disabled={submitting}
@@ -166,7 +167,7 @@ export function SignUpPage() {
             ]}
           >
             <Input.Password
-              prefix={<LockOutlined style={{ color: "#94a3b8" }} />}
+              prefix={<LockOutlined style={{ color: token.colorTextSecondary }} />}
               placeholder="Re-enter your password"
               size="large"
               disabled={submitting}

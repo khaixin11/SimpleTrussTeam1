@@ -20,6 +20,7 @@ import {
   Table,
   Tag,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -35,6 +36,7 @@ export function UserTicketsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { message } = App.useApp();
+  const { token } = theme.useToken();
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,8 +109,10 @@ export function UserTicketsPage() {
       title: "ID",
       dataIndex: "id",
       key: "id",
-      width: 95,
-      render: (id: string) => <Typography.Text code>{id}</Typography.Text>,
+      width: 105,
+      render: (id: string) => (
+        <Tag style={{ whiteSpace: "nowrap", marginInlineEnd: 0 }}>{id}</Tag>
+      ),
     },
     {
       title: "Title",
@@ -116,7 +120,7 @@ export function UserTicketsPage() {
       key: "title",
       onCell: () => ({
         style: {
-          minWidth: 260,
+          minWidth: 220,
           wordBreak: "normal",
           overflowWrap: "break-word",
         },
@@ -137,31 +141,31 @@ export function UserTicketsPage() {
       title: "Category",
       dataIndex: "category",
       key: "category",
-      width: 165,
+      width: 155,
       render: (category: string) => <Tag>{category}</Tag>,
     },
     {
       title: "AI Result",
       dataIndex: "aiResult",
       key: "aiResult",
-      width: 230,
+      width: 215,
       render: (aiResult: string) => <AiResultBadge aiResult={aiResult} />,
     },
     {
       title: "Status",
       dataIndex: "status",
       key: "status",
-      width: 130,
+      width: 125,
       render: (status: TicketStatus) => <StatusBadge status={status} />,
     },
     {
       title: "Assignee",
       dataIndex: "assignee",
       key: "assignee",
-      width: 150,
+      width: 155,
       render: (assignee: Ticket["assignee"]) =>
         assignee ? (
-          assignee.name
+          <span style={{ whiteSpace: "nowrap" }}>{assignee.name}</span>
         ) : (
           <Typography.Text type="secondary" italic>
             Unassigned
@@ -171,7 +175,7 @@ export function UserTicketsPage() {
     {
       title: "Actions",
       key: "actions",
-      width: 190,
+      width: 175,
       render: (_, record) => {
         const canClose =
           record.status === "Open" || record.status === "In Progress";
@@ -256,13 +260,13 @@ export function UserTicketsPage() {
       )}
 
       <Card
-        style={{ borderRadius: 12, border: "1px solid #f0f0f0" }}
+        style={{ borderRadius: 12, border: `1px solid ${token.colorBorderSecondary}` }}
         styles={{ body: { padding: 0 } }}
       >
         <div
           style={{
             padding: "14px 16px",
-            borderBottom: "1px solid #f0f0f0",
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -291,7 +295,6 @@ export function UserTicketsPage() {
           dataSource={filteredTickets}
           loading={loading}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
-          scroll={{ x: 1120 }}
           rowClassName="ticket-table-row"
           onRow={(record) => ({
             onClick: () => setSelectedTicket(record),

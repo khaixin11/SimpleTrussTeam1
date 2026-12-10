@@ -6,7 +6,7 @@ import {
   QuestionCircleOutlined,
   WifiOutlined,
 } from "@ant-design/icons";
-import { Card, Col, Row, Space, Typography } from "antd";
+import { Card, Col, Row, Space, Typography, theme } from "antd";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -60,26 +60,24 @@ const CATEGORY_CARDS: CategoryCardItem[] = [
 export function UserHomePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { token } = theme.useToken();
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
       <Card
         style={{
-          background: "linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)",
-          borderColor: "#bfdbfe",
+          background: "linear-gradient(135deg, #1677ff 0%, #0958d9 100%)",
+          borderColor: "#1677ff",
         }}
         styles={{ body: { padding: "28px 32px" } }}
       >
-        <Typography.Text
-          type="secondary"
-          style={{ fontSize: 13, fontWeight: 600, textTransform: "uppercase" }}
-        >
+        <Typography.Text style={{ color: "#ffffff", fontSize: 13, fontWeight: 600, textTransform: "uppercase" }}>
           Welcome, {user?.name}
         </Typography.Text>
-        <Typography.Title level={2} style={{ margin: "6px 0 8px" }}>
+        <Typography.Title level={2} style={{ margin: "6px 0 8px", color: "#ffffff" }}>
           How can we help you today?
         </Typography.Title>
-        <Typography.Text type="secondary" style={{ fontSize: 15 }}>
+        <Typography.Text style={{ color: "#ffffff", fontSize: 15 }}>
           Choose an issue category below to submit a support ticket. Our AI
           service desk will automatically classify and route your request.
         </Typography.Text>
@@ -90,7 +88,7 @@ export function UserHomePage() {
           <Col key={item.category} xs={24} sm={12} md={8}>
             <Card
               hoverable
-              style={{ height: "100%" }}
+              style={{ height: "100%", borderColor: token.colorBorderSecondary }}
               styles={{ body: { padding: 24 } }}
               onClick={() =>
                 navigate(

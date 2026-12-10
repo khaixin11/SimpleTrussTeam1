@@ -23,6 +23,7 @@ import {
   Table,
   Tag,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,6 +37,7 @@ type FilterTab = "All" | TicketStatus;
 export function AdminTicketsPage() {
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const { token } = theme.useToken();
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,8 +112,10 @@ export function AdminTicketsPage() {
       title: "ID",
       dataIndex: "id",
       key: "id",
-      width: 95,
-      render: (id: string) => <Typography.Text code>{id}</Typography.Text>,
+      width: 105,
+      render: (id: string) => (
+        <Tag style={{ whiteSpace: "nowrap", marginInlineEnd: 0 }}>{id}</Tag>
+      ),
     },
     {
       title: "Title",
@@ -119,7 +123,7 @@ export function AdminTicketsPage() {
       key: "title",
       onCell: () => ({
         style: {
-          minWidth: 260,
+          minWidth: 220,
           wordBreak: "normal",
           overflowWrap: "break-word",
         },
@@ -145,31 +149,31 @@ export function AdminTicketsPage() {
       title: "Category",
       dataIndex: "category",
       key: "category",
-      width: 165,
+      width: 155,
       render: (category: string) => <Tag>{category}</Tag>,
     },
     {
       title: "AI Result",
       dataIndex: "aiResult",
       key: "aiResult",
-      width: 230,
+      width: 215,
       render: (aiResult: string) => <AiResultBadge aiResult={aiResult} />,
     },
     {
       title: "Status",
       dataIndex: "status",
       key: "status",
-      width: 130,
+      width: 125,
       render: (status: TicketStatus) => <StatusBadge status={status} />,
     },
     {
       title: "Assignee",
       dataIndex: "assignee",
       key: "assignee",
-      width: 150,
+      width: 155,
       render: (assignee: Ticket["assignee"]) =>
         assignee ? (
-          assignee.name
+          <span style={{ whiteSpace: "nowrap" }}>{assignee.name}</span>
         ) : (
           <Typography.Text type="secondary" italic>
             Unassigned
@@ -179,7 +183,7 @@ export function AdminTicketsPage() {
     {
       title: "Actions",
       key: "actions",
-      width: 190,
+      width: 175,
       render: (_, record) => {
         const canClose =
           record.status === "Open" || record.status === "In Progress";
@@ -237,7 +241,7 @@ export function AdminTicketsPage() {
             <Statistic
               title="Total"
               value={counts.total}
-              prefix={<TagsOutlined style={{ color: "#475569" }} />}
+              prefix={<TagsOutlined style={{ color: token.colorTextSecondary }} />}
             />
           </Card>
         </Col>
@@ -246,8 +250,8 @@ export function AdminTicketsPage() {
             <Statistic
               title="Open"
               value={counts.open}
-              prefix={<ClockCircleOutlined style={{ color: "#2563eb" }} />}
-              valueStyle={{ color: "#2563eb" }}
+              prefix={<ClockCircleOutlined style={{ color: token.colorPrimary }} />}
+              valueStyle={{ color: token.colorPrimary }}
             />
           </Card>
         </Col>
@@ -256,8 +260,8 @@ export function AdminTicketsPage() {
             <Statistic
               title="In Progress"
               value={counts.inProgress}
-              prefix={<SyncOutlined style={{ color: "#d97706" }} />}
-              valueStyle={{ color: "#d97706" }}
+              prefix={<SyncOutlined style={{ color: token.colorWarning }} />}
+              valueStyle={{ color: token.colorWarning }}
             />
           </Card>
         </Col>
@@ -266,8 +270,8 @@ export function AdminTicketsPage() {
             <Statistic
               title="Completed"
               value={counts.completed}
-              prefix={<CheckCircleOutlined style={{ color: "#059669" }} />}
-              valueStyle={{ color: "#059669" }}
+              prefix={<CheckCircleOutlined style={{ color: token.colorSuccess }} />}
+              valueStyle={{ color: token.colorSuccess }}
             />
           </Card>
         </Col>
@@ -276,8 +280,8 @@ export function AdminTicketsPage() {
             <Statistic
               title="Closed"
               value={counts.closed}
-              prefix={<StopOutlined style={{ color: "#64748b" }} />}
-              valueStyle={{ color: "#64748b" }}
+              prefix={<StopOutlined style={{ color: token.colorTextSecondary }} />}
+              valueStyle={{ color: token.colorTextSecondary }}
             />
           </Card>
         </Col>
@@ -301,13 +305,13 @@ export function AdminTicketsPage() {
       )}
 
       <Card
-        style={{ borderRadius: 12, border: "1px solid #f0f0f0" }}
+        style={{ borderRadius: 12, border: `1px solid ${token.colorBorderSecondary}` }}
         styles={{ body: { padding: 0 } }}
       >
         <div
           style={{
             padding: "14px 16px",
-            borderBottom: "1px solid #f0f0f0",
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -348,7 +352,6 @@ export function AdminTicketsPage() {
           dataSource={filteredTickets}
           loading={loading}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
-          scroll={{ x: 1120 }}
           rowClassName="ticket-table-row"
           onRow={(record) => ({
             onClick: () => navigate(`/admin/tickets/${record.id}`),

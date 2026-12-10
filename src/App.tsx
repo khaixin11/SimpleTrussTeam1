@@ -1,4 +1,4 @@
-import { App as AntdApp, ConfigProvider } from "antd";
+import { App as AntdApp, ConfigProvider, theme } from "antd";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { PortalLayout } from "./components/PortalLayout";
 import {
@@ -7,6 +7,7 @@ import {
   RoleRootRedirect,
 } from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
+import { ThemeProvider, useThemeMode } from "./context/ThemeContext";
 import { AdminTicketDetailPage } from "./pages/admin/AdminTicketDetailPage";
 import { AdminTicketsPage } from "./pages/admin/AdminTicketsPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
@@ -18,12 +19,15 @@ import { UserHomePage } from "./pages/user/UserHomePage";
 import { UserProfilePage } from "./pages/user/UserProfilePage";
 import { UserTicketsPage } from "./pages/user/UserTicketsPage";
 
-export function App() {
+function AppContent() {
+  const { isDarkMode } = useThemeMode();
   return (
     <ConfigProvider
       theme={{
+        algorithm: isDarkMode ? theme.darkAlgorithm : theme.defaultAlgorithm,
+        cssVar: { key: "simple-truss-service-desk" },
         token: {
-          colorPrimary: "#2563eb",
+          colorPrimary: "#1677ff",
           borderRadius: 8,
           fontFamily:
             'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -150,6 +154,14 @@ export function App() {
         </AuthProvider>
       </AntdApp>
     </ConfigProvider>
+  );
+}
+
+export function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
   );
 }
 

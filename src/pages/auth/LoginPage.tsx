@@ -2,8 +2,6 @@ import {
   CustomerServiceOutlined,
   LockOutlined,
   MailOutlined,
-  SafetyCertificateOutlined,
-  UserOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -11,16 +9,14 @@ import {
   Button,
   Card,
   Checkbox,
-  Divider,
   Form,
   Input,
-  Space,
   Typography,
+  theme,
 } from "antd";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getHomePathForRole, useAuth } from "../../context/AuthContext";
-import type { Role } from "../../types/ticket";
 
 interface LoginFormValues {
   email: string;
@@ -29,7 +25,8 @@ interface LoginFormValues {
 }
 
 export function LoginPage() {
-  const { login, loginDemo } = useAuth();
+  const { login } = useAuth();
+  const { token } = theme.useToken();
   const { message } = App.useApp();
   const navigate = useNavigate();
 
@@ -49,24 +46,11 @@ export function LoginPage() {
     }
   }
 
-  async function handleDemoLogin(role: Role) {
-    setSubmitting(true);
-    setError(null);
-    try {
-      const demoUser = await loginDemo(role);
-      message.success(`Signed in as ${demoUser.name} (${role})`);
-      navigate(getHomePathForRole(demoUser.role), { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Demo login failed.");
-      setSubmitting(false);
-    }
-  }
-
   return (
     <div
       style={{
         minHeight: "100vh",
-        background: "#f5f5f5",
+        background: token.colorBgLayout,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -87,8 +71,8 @@ export function LoginPage() {
               width: 44,
               height: 44,
               borderRadius: 10,
-              background: "#2563eb",
-              color: "#ffffff",
+              background: token.colorPrimary,
+              color: token.colorTextLightSolid,
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
@@ -130,7 +114,7 @@ export function LoginPage() {
             ]}
           >
             <Input
-              prefix={<MailOutlined style={{ color: "#94a3b8" }} />}
+              prefix={<MailOutlined style={{ color: token.colorTextSecondary }} />}
               placeholder="you@company.com"
               size="large"
               disabled={submitting}
@@ -147,7 +131,7 @@ export function LoginPage() {
             ]}
           >
             <Input.Password
-              prefix={<LockOutlined style={{ color: "#94a3b8" }} />}
+              prefix={<LockOutlined style={{ color: token.colorTextSecondary }} />}
               placeholder="Enter your password"
               size="large"
               disabled={submitting}
@@ -179,31 +163,6 @@ export function LoginPage() {
             Sign in
           </Button>
         </Form>
-
-        <Divider plain>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            QUICK DEMO ACCESS
-          </Typography.Text>
-        </Divider>
-
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
-          <Button
-            icon={<UserOutlined />}
-            onClick={() => void handleDemoLogin("user")}
-            loading={submitting}
-            block
-          >
-            Demo Login as User
-          </Button>
-          <Button
-            icon={<SafetyCertificateOutlined />}
-            onClick={() => void handleDemoLogin("admin")}
-            loading={submitting}
-            block
-          >
-            Demo Login as Admin
-          </Button>
-        </Space>
 
         <div style={{ textAlign: "center", marginTop: 20 }}>
           <Typography.Text type="secondary">

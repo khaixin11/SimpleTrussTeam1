@@ -14,7 +14,11 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  avatarUrl?: string;
+  phone?: string;
+  jobTitle?: string;
   department?: string;
+  bio?: string;
 }
 
 export interface Ticket {
