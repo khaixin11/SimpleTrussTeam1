@@ -181,6 +181,8 @@ class AIResultView(BaseModel):
     category: str
     summary: str
     fallbackUsed: bool
+    source: Optional[str] = None
+    fallbackReason: Optional[str] = None
 
 
 # JSON shape of a ticket

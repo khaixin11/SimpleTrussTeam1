@@ -14,10 +14,30 @@ class PostgresRepository:
     # Same methods as TicketRepository (repository.py), but the data lives in Postgres (Supabase)
     def __init__(self, database_url, schema=None):
         options = f"-c search_path={schema}" if schema else None  # only the tests use their own schema
-        # prepare_threshold=None keeps it working with Supabase's transaction pooler too
+        # prepare_threshold=None keeps it working with Supabase's pooler;
+        # check_connection + TCP keepalives automatically recover when Supabase drops idle connections
+        conn_kwargs = {
+            "row_factory": dict_row,
+            "prepare_threshold": None,
+            "connect_timeout": 15,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 5,
+        }
+        if options:
+            conn_kwargs["options"] = options
         self.pool = ConnectionPool(
-            database_url, min_size=1, max_size=5, open=False,
-            kwargs={"row_factory": dict_row, "prepare_threshold": None, "options": options},
+            database_url,
+            min_size=1,
+            max_size=5,
+            open=False,
+            timeout=15,
+            max_idle=300,
+            max_lifetime=1800,
+            reconnect_timeout=30,
+            check=ConnectionPool.check_connection,
+            kwargs=conn_kwargs,
         )
         self.pool.open(wait=True, timeout=20)  # fails fast with a clear error if the URL or password is wrong
 

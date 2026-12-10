@@ -10,8 +10,13 @@ try:
 except ImportError:
     pass
 
-from google import genai
-from google.genai import errors, types
+try:
+    from google import genai
+    from google.genai import errors, types
+except ImportError:
+    genai = None
+    errors = None
+    types = None
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +72,8 @@ class AIService:
 
     # Ask Google Gemini for a category and a short summary
     def call_gemini(self, title, description):
+        if genai is None:
+            raise AIUnavailable("google-genai package not installed")
         api_key = os.environ.get("GEMINI_API_KEY")
         if not api_key:
             raise AIUnavailable("no GEMINI_API_KEY set")
