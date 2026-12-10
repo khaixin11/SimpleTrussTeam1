@@ -66,6 +66,7 @@ export function apiLogout(): void {
     fetch(`${BASE_URL}/auth/logout`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
+      keepalive: true, // lets the request finish even if the page changes right after logout
     }).catch(() => {});
   }
   localStorage.removeItem(TOKEN_KEY);

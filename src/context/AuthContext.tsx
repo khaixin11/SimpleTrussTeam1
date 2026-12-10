@@ -4,7 +4,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { apiLogin, apiLogout, apiRegister } from "../api/authApi";
+import { apiLogin, apiLogout, apiRegister, getToken } from "../api/authApi";
 import { MOCK_USERS, USE_MOCK } from "../api/ticketApi";
 import type { Role, User } from "../types/ticket";
 
@@ -39,6 +39,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function readStoredUser(): User | null {
+  // With the real backend, a saved user without a login token is a leftover from demo mode: not logged in
+  if (!USE_MOCK && !getToken()) return null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;

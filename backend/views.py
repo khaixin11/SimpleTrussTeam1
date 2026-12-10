@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 # Only these three status values are accepted; anything else gets a 422
@@ -8,12 +8,21 @@ Status = Literal["Open", "In Progress", "Completed"]
 Role = Literal["Admin", "Client"]
 
 
+# A file sent along with a new ticket. The bytes travel as base64 text inside the JSON.
+# The 7,000,000 character limit stops oversized uploads early; the exact 5 MB check happens in TicketService.
+class AttachmentUpload(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    contentType: str = Field(default="application/octet-stream", max_length=100)
+    data: str = Field(min_length=1, max_length=7_000_000)
+
+
 # JSON the client sends to create a ticket
 class TicketCreateRequest(BaseModel):
     title: str = Field(min_length=1)
     description: str = Field(min_length=1)
     category: str = Field(default="Others", min_length=1, max_length=60)  # picked on the create form
     assigneeId: Optional[str] = None  # only an Admin's choice is used
+    attachment: Optional[AttachmentUpload] = None  # one optional file
 
 
 # JSON the client sends to update a ticket (both fields optional; "" = unassign)
@@ -54,6 +63,15 @@ class AuthView(BaseModel):
     user: UserView
 
 
+# JSON shape of a file on a ticket (the url is a temporary download link)
+class AttachmentView(BaseModel):
+    id: str
+    name: str
+    type: str
+    size: int
+    url: str
+
+
 # JSON shape of the AI result
 class AIResultView(BaseModel):
     category: str
@@ -70,5 +88,6 @@ class TicketView(BaseModel):
     status: Status
     createdBy: Optional[UserView] = None
     assignee: Optional[UserView] = None
+    attachments: List[AttachmentView] = []
     aiResult: Optional[AIResultView] = None
     createdAt: str

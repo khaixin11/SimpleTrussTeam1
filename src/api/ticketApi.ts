@@ -11,9 +11,21 @@ import type {
 } from "../types/ticket";
 import { clearSession, getToken } from "./authApi";
 
-// Mock data by default. Start the UI with VITE_USE_MOCK=false to use the real backend (and Supabase) instead.
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
+// The real backend (and Supabase) by default. Start the UI with VITE_USE_MOCK=true to use the built-in demo data instead.
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true";
 const BASE_URL = "http://localhost:8000";
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // same limit as the backend
+
+// Read a file as base64 text so it can travel inside the JSON
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error("The attached file could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
 
 // Every real request carries the login token; the backend answers 401 without it
 function authHeaders(): Record<string, string> {
@@ -203,9 +215,10 @@ function mapBackendUser(raw: unknown): User {
 
 function mapBackendAttachment(raw: unknown): Attachment {
   const data = (raw ?? {}) as Record<string, unknown>;
+  const url = String(data.url ?? data.file_url ?? "#");
   return {
     name: String(data.name ?? data.filename ?? "attachment"),
-    url: String(data.url ?? data.file_url ?? "#"),
+    url: url.startsWith("/") ? `${BASE_URL}${url}` : url, // the backend sends a path to its own download link
     size: typeof data.size === "number" ? data.size : undefined,
     type: data.type
       ? String(data.type)
@@ -448,8 +461,19 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
     return { ...newTicket };
   }
 
-  // The backend takes JSON and saves the ticket in the database. It does not store file attachments yet,
-  // so payload.file is not sent.
+  // The backend saves the ticket (and the optional file, as base64 text) in the database in one request
+  let attachment: { filename: string; contentType: string; data: string } | undefined;
+  if (payload.file) {
+    if (payload.file.size > MAX_FILE_BYTES) {
+      throw new Error("The attached file is too big (the limit is 5 MB).");
+    }
+    attachment = {
+      filename: payload.file.name,
+      contentType: payload.file.type || "application/octet-stream",
+      data: await fileToBase64(payload.file),
+    };
+  }
+
   const response = await fetch(`${BASE_URL}/tickets`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -457,6 +481,7 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
       title: payload.title,
       description: payload.description,
       category: payload.category,
+      attachment,
     }),
   });
 

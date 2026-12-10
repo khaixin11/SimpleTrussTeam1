@@ -41,6 +41,7 @@ class Ticket:
         self.ai_result = ai_result  # a dict from AIService
         self.created_by = created_by  # id of the user who opened the ticket
         self.creator = None  # the same person as a User object (the repository fills it in)
+        self.attachments = []  # files on this ticket: dicts with id, name, type, size, url (never the file bytes)
         self.created_at = datetime.now(timezone.utc).isoformat()  # always UTC, so every database stores the same moment
 
     # Change status only if the rules allow it, otherwise raise ValueError
@@ -59,6 +60,7 @@ class Ticket:
             "status": self.status,
             "createdBy": self.creator.to_dict() if self.creator else None,
             "assignee": self.assignee.to_dict() if self.assignee else None,
+            "attachments": self.attachments,
             "aiResult": self.ai_result,
             "createdAt": self.created_at,
         }

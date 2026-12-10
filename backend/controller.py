@@ -1,5 +1,6 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request
+from urllib.parse import quote
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from views import RoleUpdateRequest, Status, TicketCreateRequest, TicketUpdateRequest, TicketView, UserView
 
 
@@ -17,6 +18,8 @@ class TicketController:
         self.router.add_api_route("/tickets", self.create_ticket, methods=["POST"], response_model=TicketView, status_code=201, dependencies=needs_login)
         self.router.add_api_route("/tickets/{ticket_id}", self.get_ticket, methods=["GET"], response_model=TicketView, dependencies=needs_login)
         self.router.add_api_route("/tickets/{ticket_id}", self.update_ticket, methods=["PATCH"], response_model=TicketView, dependencies=needs_login)
+        # No login needed here: the signed link (made only for tickets you may see) is the permission
+        self.router.add_api_route("/attachments/{attachment_id}/download", self.download_attachment, methods=["GET"])
 
     # Simple "is the server alive" check
     def health(self):
@@ -41,12 +44,33 @@ class TicketController:
     def list_tickets(self, request: Request, status: Optional[Status] = None):
         return [t.to_dict() for t in self.service.list_tickets(request.state.user, status)]
 
-    # POST /tickets?simulate_ai_failure=true -> 404 if assigneeId is unknown
+    # POST /tickets?simulate_ai_failure=true -> 404 if assigneeId is unknown, 400 if the attached file is broken or over 5 MB
     def create_ticket(self, data: TicketCreateRequest, request: Request, simulate_ai_failure: bool = False):
         try:
             return self.service.create_ticket(data, request.state.user, simulate_ai_failure).to_dict()
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
         except KeyError as error:
             raise HTTPException(status_code=404, detail=error.args[0])
+
+    # GET /attachments/{attachment_id}/download?expires=...&sig=... -> the file (403 for a bad or expired link)
+    # Always sent as a plain download, so a file that looks like a web page can never run in the browser.
+    def download_attachment(self, attachment_id: str, expires: int, sig: str):
+        try:
+            file = self.service.read_attachment(attachment_id, expires, sig)
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error))
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=error.args[0])
+        ascii_name = file["filename"].encode("ascii", "replace").decode().replace('"', "'")
+        return Response(
+            content=file["data"],
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(file['filename'])}",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     # GET /tickets/{ticket_id} -> 404 if missing (or if it is another Client's ticket)
     def get_ticket(self, ticket_id: str, request: Request):

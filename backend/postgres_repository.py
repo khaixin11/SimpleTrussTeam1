@@ -48,6 +48,15 @@ class PostgresRepository:
             ai_result JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
         self.execute("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Others'")  # for tickets tables made before category existed
+        # Files attached to tickets; the file itself is stored in the data column (deleted together with its ticket)
+        self.execute("""CREATE TABLE IF NOT EXISTS attachments (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+            filename TEXT NOT NULL,
+            content_type TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            data BYTEA NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
 
     # Close the connections (used by the tests)
     def close(self):
@@ -134,12 +143,24 @@ class PostgresRepository:
                 (ticket.status, assignee_id, Jsonb(ticket.ai_result), ticket.id),
             )
 
+    # Fill in ticket.attachments (name, type, size; not the file bytes) for these tickets with one query
+    def attach_files(self, tickets):
+        if tickets:
+            rows = self.query(
+                "SELECT id, ticket_id, filename, content_type, size FROM attachments WHERE ticket_id = ANY(%s) ORDER BY id",
+                ([int(t.id) for t in tickets],),
+            )
+            by_id = {t.id: t for t in tickets}
+            for row in rows:
+                by_id[str(row["ticket_id"])].attachments.append({"id": str(row["id"]), "name": row["filename"], "type": row["content_type"], "size": row["size"]})
+        return tickets
+
     # Return one ticket, or None if the id is unknown
     def get_ticket(self, id):
         if not self.valid_id(id):
             return None
         rows = self.query(TICKET_SELECT + " WHERE t.id = %s", (id,))
-        return self.row_to_ticket(rows[0]) if rows else None
+        return self.attach_files([self.row_to_ticket(rows[0])])[0] if rows else None
 
     # Return tickets newest first: every ticket, or only the ones opened by this user id
     def get_all_tickets(self, created_by=None):
@@ -147,7 +168,24 @@ class PostgresRepository:
             rows = self.query(TICKET_SELECT + " ORDER BY t.id DESC")
         else:
             rows = self.query(TICKET_SELECT + " WHERE t.created_by = %s ORDER BY t.id DESC", (created_by,))
-        return [self.row_to_ticket(row) for row in rows]
+        return self.attach_files([self.row_to_ticket(row) for row in rows])
+
+    # Store a file for a ticket and return its id
+    def save_attachment(self, ticket_id, filename, content_type, data):
+        return self.insert(
+            "INSERT INTO attachments (ticket_id, filename, content_type, size, data) VALUES (%s, %s, %s, %s, %s)",
+            (ticket_id, filename, content_type, len(data), data),
+        )
+
+    # Return one stored file (with its bytes) as a dict, or None if the id is unknown
+    def get_attachment(self, id):
+        if not self.valid_id(id):
+            return None
+        rows = self.query("SELECT * FROM attachments WHERE id = %s", (id,))
+        if not rows:
+            return None
+        row = rows[0]
+        return {"id": str(row["id"]), "ticket_id": str(row["ticket_id"]), "filename": row["filename"], "content_type": row["content_type"], "data": bytes(row["data"])}
 
     # Remember a login for a user; it stops working after `lifetime` (a Postgres interval like "+7 days")
     def save_token(self, token, user_id, lifetime="+7 days"):

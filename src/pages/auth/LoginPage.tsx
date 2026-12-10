@@ -19,6 +19,7 @@ import {
 } from "antd";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { USE_MOCK } from "../../api/ticketApi";
 import { getHomePathForRole, useAuth } from "../../context/AuthContext";
 import type { Role } from "../../types/ticket";
 
@@ -180,30 +181,34 @@ export function LoginPage() {
           </Button>
         </Form>
 
-        <Divider plain>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            QUICK DEMO ACCESS
-          </Typography.Text>
-        </Divider>
+        {USE_MOCK && (
+          <>
+            <Divider plain>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                QUICK DEMO ACCESS
+              </Typography.Text>
+            </Divider>
 
-        <Space direction="vertical" size="small" style={{ width: "100%" }}>
-          <Button
-            icon={<UserOutlined />}
-            onClick={() => void handleDemoLogin("user")}
-            loading={submitting}
-            block
-          >
-            Demo Login as User
-          </Button>
-          <Button
-            icon={<SafetyCertificateOutlined />}
-            onClick={() => void handleDemoLogin("admin")}
-            loading={submitting}
-            block
-          >
-            Demo Login as Admin
-          </Button>
-        </Space>
+            <Space direction="vertical" size="small" style={{ width: "100%" }}>
+              <Button
+                icon={<UserOutlined />}
+                onClick={() => void handleDemoLogin("user")}
+                loading={submitting}
+                block
+              >
+                Demo Login as User
+              </Button>
+              <Button
+                icon={<SafetyCertificateOutlined />}
+                onClick={() => void handleDemoLogin("admin")}
+                loading={submitting}
+                block
+              >
+                Demo Login as Admin
+              </Button>
+            </Space>
+          </>
+        )}
 
         <div style={{ textAlign: "center", marginTop: 20 }}>
           <Typography.Text type="secondary">

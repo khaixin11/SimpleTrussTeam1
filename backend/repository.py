@@ -35,6 +35,15 @@ class TicketRepository:
             assignee_id INTEGER REFERENCES users(id),
             ai_result TEXT NOT NULL,
             created_at TEXT NOT NULL)""")
+        # Files attached to tickets; the file itself is stored in the data column
+        self.execute("""CREATE TABLE IF NOT EXISTS attachments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+            filename TEXT NOT NULL,
+            content_type TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            data BLOB NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')))""")
 
     # Open a connection with foreign keys on (SQLite ignores them unless this is set every time)
     def connect(self):
@@ -118,10 +127,20 @@ class TicketRepository:
                 (ticket.status, assignee_id, ai_json, ticket.id),
             )
 
+    # Fill in ticket.attachments (name, type, size; not the file bytes) for these tickets with one query
+    def attach_files(self, tickets):
+        if tickets:
+            marks = ", ".join("?" for _ in tickets)
+            rows = self.query(f"SELECT id, ticket_id, filename, content_type, size FROM attachments WHERE ticket_id IN ({marks}) ORDER BY id", [t.id for t in tickets])
+            by_id = {t.id: t for t in tickets}
+            for row in rows:
+                by_id[str(row["ticket_id"])].attachments.append({"id": str(row["id"]), "name": row["filename"], "type": row["content_type"], "size": row["size"]})
+        return tickets
+
     # Return one ticket, or None if the id is unknown
     def get_ticket(self, id):
         rows = self.query("SELECT * FROM tickets WHERE id = ?", (id,))
-        return self.row_to_ticket(rows[0]) if rows else None
+        return self.attach_files([self.row_to_ticket(rows[0])])[0] if rows else None
 
     # Return tickets newest first: every ticket, or only the ones opened by this user id
     def get_all_tickets(self, created_by=None):
@@ -129,7 +148,22 @@ class TicketRepository:
             rows = self.query("SELECT * FROM tickets ORDER BY id DESC")
         else:
             rows = self.query("SELECT * FROM tickets WHERE created_by = ? ORDER BY id DESC", (created_by,))
-        return [self.row_to_ticket(row) for row in rows]
+        return self.attach_files([self.row_to_ticket(row) for row in rows])
+
+    # Store a file for a ticket and return its id
+    def save_attachment(self, ticket_id, filename, content_type, data):
+        return self.execute(
+            "INSERT INTO attachments (ticket_id, filename, content_type, size, data) VALUES (?, ?, ?, ?, ?)",
+            (ticket_id, filename, content_type, len(data), data),
+        )
+
+    # Return one stored file (with its bytes) as a dict, or None if the id is unknown
+    def get_attachment(self, id):
+        rows = self.query("SELECT * FROM attachments WHERE id = ?", (id,))
+        if not rows:
+            return None
+        row = rows[0]
+        return {"id": str(row["id"]), "ticket_id": str(row["ticket_id"]), "filename": row["filename"], "content_type": row["content_type"], "data": row["data"]}
 
     # Remember a login for a user; it stops working after `lifetime` (SQLite time modifier)
     def save_token(self, token, user_id, lifetime="+7 days"):
