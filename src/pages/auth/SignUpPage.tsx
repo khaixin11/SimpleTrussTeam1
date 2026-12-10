@@ -120,12 +120,12 @@ export function SignUpPage() {
           label="Password"
           rules={[
             { required: true, message: "Please enter a password." },
-            { min: 6, message: "Password must be at least 6 characters." },
+            { min: 6, message: "Password must be at least 8 characters." },
           ]}
         >
           <Input.Password
             prefix={<LockOutlined style={{ color: token.colorTextSecondary }} />}
-            placeholder="At least 6 characters"
+            placeholder="At least 8 characters"
             autoComplete="new-password"
             disabled={submitting}
           />
