@@ -5,3 +5,5 @@ httpx
 pytest
 psycopg[binary,pool]
 python-dotenv
+google-genai
+truststore

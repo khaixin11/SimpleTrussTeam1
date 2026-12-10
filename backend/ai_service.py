@@ -1,51 +1,124 @@
 import json
+import logging
 import os
-import httpx
+import re
+
+# Use the same security certificates Windows trusts (fixes SSL errors from antivirus / school Wi-Fi)
+try:
+    import truststore
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
+from google import genai
+from google.genai import errors, types
+
+log = logging.getLogger(__name__)
+
+CATEGORIES = ("Bug", "Feature", "Question")
+TIMEOUT_SECONDS = 10
+
+# Words that hint at each category (whole-word match, so "add" does not hit "address")
+KEYWORDS = {
+    "Bug": [
+        "bug", "error", "crash", "crashes", "broken", "not working", "doesn't work",
+        "does not work", "fail", "fails", "failed", "exception", "500", "502", "404",
+        "freeze", "stuck", "wrong", "issue", "cannot", "can't", "unable", "blank",
+        "restart", "slow", "on its own",
+    ],
+    "Feature": [
+        "feature", "add", "would like", "please add", "request", "suggest",
+        "improve", "improvement", "new", "support for", "enhancement", "wish",
+        "could you add", "it would be nice", "option to", "allow", "can we have",
+    ],
+    "Question": [
+        "how", "what", "why", "when", "where", "which", "who", "can i",
+        "is it possible", "how do i", "how to", "question", "?",
+    ],
+}
+
+PROMPT = (
+    "You classify IT service desk tickets.\n"
+    "Bug = something is broken or behaves wrongly.\n"
+    "Feature = a request for something new or an improvement.\n"
+    "Question = the user is asking how to do something or wants information.\n"
+    'Reply with JSON only: {"category": "Bug" | "Feature" | "Question", "summary": "<one short sentence>"}\n'
+)
+
+
+class AIUnavailable(Exception):
+    """Any reason we could not get a good answer from the AI."""
 
 
 class AIService:
-    # Classify a ticket; never raises, falls back to keyword rules instead
+    # Classify a ticket; never raises, falls back to keyword rules instead.
+    # Returns {"category", "summary", "fallbackUsed", "source", "fallbackReason"}
     def analyze(self, title, description, simulate_failure=False):
-        api_key = os.environ.get("OPENAI_API_KEY")
-        if api_key and not simulate_failure:
-            try:
-                return self.call_openai(api_key, title, description)
-            except Exception:
-                pass  # any error (timeout, bad reply, ...) -> use the fallback below
-        return self.fallback_analyze(title, description)
+        if simulate_failure:
+            return self.fallback_analyze(title, description, "simulated AI failure")
+        try:
+            return self.call_gemini(title, description)
+        except AIUnavailable as e:
+            log.warning("Gemini unavailable (%s), using keyword rules", e)
+            return self.fallback_analyze(title, description, str(e))
+        except Exception as e:  # safety net: the ticket must still be created
+            log.exception("Unexpected AI error")
+            return self.fallback_analyze(title, description, f"unexpected error: {type(e).__name__}")
 
-    # Ask OpenAI for a category and a short summary
-    # This is a System Messages
-    def call_openai(self, api_key, title, description):
-        prompt = (
-            "Classify this support ticket as Bug, Feature or Question and summarize it in one short sentence. "
-            'Reply with JSON only: {"category": "...", "summary": "..."}\n'
-            f"Title: {title}\nDescription: {description}"
-        )
-        response = httpx.post(
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": "Bearer " + api_key},
-            json={
-                "model": "gpt-4o-mini",
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            timeout=4,
-        )
-        response.raise_for_status()
-        reply = json.loads(response.json()["choices"][0]["message"]["content"])
-        if reply["category"] not in ("Bug", "Feature", "Question"):
-            raise ValueError("Unexpected category from AI")
-        return {"category": reply["category"], "summary": str(reply["summary"]), "fallbackUsed": False}
+    # Ask Google Gemini for a category and a short summary
+    def call_gemini(self, title, description):
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            raise AIUnavailable("no GEMINI_API_KEY set")
 
-    # Simple keyword rules used when the AI is unavailable
-    def fallback_analyze(self, title, description):
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000),  # give up after 10 s
+        )
+        try:
+            response = client.models.generate_content(
+                model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+                contents=f"Title: {title}\nDescription: {description}",
+                config=types.GenerateContentConfig(
+                    system_instruction=PROMPT,
+                    response_mime_type="application/json",
+                ),
+            )
+        except errors.ClientError as e:  # 4xx = problem on our side
+            if e.code == 429:
+                raise AIUnavailable("free quota used up (429), try again later")
+            if e.code in (400, 401, 403):
+                raise AIUnavailable(f"API key or request rejected ({e.code})")
+            raise AIUnavailable(f"Gemini client error {e.code}")
+        except errors.ServerError as e:  # 5xx = problem on Google's side
+            raise AIUnavailable(f"Gemini server error {e.code}")
+        except Exception as e:  # no internet, timeout, ...
+            raise AIUnavailable(f"cannot reach Gemini ({type(e).__name__})")
+
+        # Never trust the AI blindly: check the reply before using it
+        try:
+            reply = json.loads(response.text or "")
+            category = str(reply["category"]).strip().capitalize()
+            summary = str(reply.get("summary", "")).strip() or description[:100]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise AIUnavailable(f"unexpected AI answer: {(response.text or '')[:40]!r}")
+        if category not in CATEGORIES:
+            raise AIUnavailable(f"unexpected AI category: {category[:20]!r}")
+
+        return {"category": category, "summary": summary, "fallbackUsed": False,
+                "source": "gemini", "fallbackReason": None}
+
+    # Keyword rules used when the AI is unavailable: the category with the most hits wins
+    def fallback_analyze(self, title, description, reason=None):
         text = (title + " " + description).lower()
-        # shortcut: substring match ("add" also hits "address"), upgrade to whole-word match if it matters
-        if "bug" in text or "error" in text or "crash" in text:
-            category = "Bug"
-        elif "add" in text or "feature" in text or "new" in text:
-            category = "Feature"
-        else:
-            category = "Question"
-        return {"category": category, "summary": description[:100], "fallbackUsed": True}
+        scores = {cat: sum(self.count(text, w) for w in words) for cat, words in KEYWORDS.items()}
+        best = max(scores, key=scores.get)
+        category = best if scores[best] > 0 else "Question"
+        return {"category": category, "summary": description[:100], "fallbackUsed": True,
+                "source": "rules", "fallbackReason": reason}
+
+    @staticmethod
+    def count(text, phrase):
+        if phrase == "?":
+            return text.count("?")
+        return len(re.findall(r"\b" + re.escape(phrase) + r"\b", text))

@@ -14,9 +14,9 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getAuditLogs, getTickets } from "../api/ticketApi";
+import { getAuditLogs, getTickets, USE_MOCK } from "../api/ticketApi";
 import { useAuth } from "../context/AuthContext";
-import type { AuditAction, AuditLogEntry } from "../types/ticket";
+import type { AuditAction, AuditLogEntry, Role } from "../types/ticket";
 
 const ACTION_TAG_COLOR: Record<AuditAction, string> = {
   CREATED: "blue",
@@ -24,6 +24,7 @@ const ACTION_TAG_COLOR: Record<AuditAction, string> = {
   ASSIGNED: "cyan",
   CLOSED: "default",
   AI_TRIAGED: "purple",
+  DELETED: "red",
 };
 
 const ACTION_OPTIONS: { value: "ALL" | AuditAction; label: string }[] = [
@@ -33,6 +34,13 @@ const ACTION_OPTIONS: { value: "ALL" | AuditAction; label: string }[] = [
   { value: "ASSIGNED", label: "ASSIGNED" },
   { value: "STATUS_CHANGED", label: "STATUS_CHANGED" },
   { value: "CLOSED", label: "CLOSED" },
+  { value: "DELETED", label: "DELETED" },
+];
+
+const ROLE_OPTIONS: { value: "ALL" | Role; label: string }[] = [
+  { value: "ALL", label: "All Roles" },
+  { value: "admin", label: "Admin" },
+  { value: "user", label: "User" },
 ];
 
 export function AuditLogPage() {
@@ -44,20 +52,26 @@ export function AuditLogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<"ALL" | AuditAction>("ALL");
+  const [roleFilter, setRoleFilter] = useState<"ALL" | Role>("ALL");
   const [ticketSearch, setTicketSearch] = useState("");
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [allLogs, allTickets] = await Promise.all([
-        getAuditLogs(),
-        isAdmin ? Promise.resolve([]) : getTickets(),
-      ]);
-
-      if (isAdmin) {
+      if (!USE_MOCK) {
+        // Real backend strictly scopes /audit-logs per signed-in account:
+        // Admin receives all system logs; Client receives only logs for their own account/tickets.
+        const scopedLogs = await getAuditLogs();
+        setLogs(scopedLogs);
+      } else if (isAdmin) {
+        const allLogs = await getAuditLogs();
         setLogs(allLogs);
       } else {
+        const [allLogs, allTickets] = await Promise.all([
+          getAuditLogs(),
+          getTickets(),
+        ]);
         const myTicketIds = new Set(
           allTickets
             .filter(
@@ -92,13 +106,17 @@ export function AuditLogPage() {
     return logs.filter((entry) => {
       const matchesAction =
         actionFilter === "ALL" || entry.action === actionFilter;
-      const matchesTicket =
+      const matchesRole =
+        !isAdmin || roleFilter === "ALL" || entry.actorRole === roleFilter;
+      const matchesSearch =
         !query ||
         entry.ticketId.toLowerCase().includes(query) ||
-        entry.ticketTitle.toLowerCase().includes(query);
-      return matchesAction && matchesTicket;
+        entry.ticketTitle.toLowerCase().includes(query) ||
+        entry.details.toLowerCase().includes(query) ||
+        (isAdmin && entry.actorName.toLowerCase().includes(query));
+      return matchesAction && matchesRole && matchesSearch;
     });
-  }, [logs, actionFilter, ticketSearch]);
+  }, [logs, actionFilter, roleFilter, ticketSearch, isAdmin]);
 
   const columns: ColumnsType<AuditLogEntry> = [
     {
@@ -114,16 +132,18 @@ export function AuditLogPage() {
       key: "ticketId",
       width: 110,
       render: (ticketId: string) => (
-        <Tag style={{ whiteSpace: "nowrap", marginInlineEnd: 0 }}>{ticketId}</Tag>
+        <Tag style={{ whiteSpace: "nowrap", marginInlineEnd: 0 }}>
+          {ticketId}
+        </Tag>
       ),
     },
     {
       title: "Action",
       dataIndex: "action",
       key: "action",
-      width: 150,
+      width: 155,
       render: (action: AuditAction) => (
-        <Tag color={ACTION_TAG_COLOR[action]}>{action}</Tag>
+        <Tag color={ACTION_TAG_COLOR[action] ?? "default"}>{action}</Tag>
       ),
     },
     {
@@ -152,10 +172,20 @@ export function AuditLogPage() {
       key: "actorName",
       width: 230,
       render: (actorName: string, record) => (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            whiteSpace: "nowrap",
+          }}
+        >
           <span>{actorName}</span>
-          <Tag color={record.actorRole === "admin" ? "purple" : "blue"}>
-            {record.actorRole}
+          <Tag
+            color={record.actorRole === "admin" ? "purple" : "blue"}
+            style={{ margin: 0 }}
+          >
+            {record.actorRole === "admin" ? "Admin" : "User"}
           </Tag>
         </div>
       ),
@@ -164,15 +194,33 @@ export function AuditLogPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <div>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          {isAdmin ? "System Audit Log" : "My Activity & Audit Log"}
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          {isAdmin
-            ? "Track every ticket creation, AI triage, assignment, status change, and closure across the system."
-            : "Review recent activity and status updates on your submitted tickets."}
-        </Typography.Text>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          flexWrap: "wrap",
+        }}
+      >
+        <div>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            {isAdmin ? "System Audit Log" : "My Activity & Audit Log"}
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            {isAdmin
+              ? "Track every ticket creation, AI triage, assignment, status change, closure, and deletion across all accounts."
+              : `Review recent activity and status updates for your account (${user?.name ?? "User"}).`}
+          </Typography.Text>
+        </div>
+
+        <Button
+          icon={<ReloadOutlined />}
+          onClick={() => void loadLogs()}
+          loading={loading}
+        >
+          Refresh
+        </Button>
       </div>
 
       {error && (
@@ -193,36 +241,52 @@ export function AuditLogPage() {
       )}
 
       <Card
-        style={{ borderRadius: 12, border: `1px solid ${token.colorBorderSecondary}` }}
+        style={{
+          borderRadius: 12,
+          border: `1px solid ${token.colorBorderSecondary}`,
+        }}
         styles={{ body: { padding: 0 } }}
       >
-        {isAdmin && (
-          <div
-            style={{
-              padding: "14px 16px",
-              borderBottom: `1px solid ${token.colorBorderSecondary}`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
+        <div
+          style={{
+            padding: "14px 16px",
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <Space size="small" wrap>
             <Select
               value={actionFilter}
               onChange={(val) => setActionFilter(val)}
               options={ACTION_OPTIONS}
-              style={{ width: 200 }}
+              style={{ width: 185 }}
             />
-            <Input.Search
-              placeholder="Filter by Ticket ID or title"
-              allowClear
-              value={ticketSearch}
-              onChange={(e) => setTicketSearch(e.target.value)}
-              style={{ width: 280 }}
-            />
-          </div>
-        )}
+            {isAdmin && (
+              <Select
+                value={roleFilter}
+                onChange={(val) => setRoleFilter(val)}
+                options={ROLE_OPTIONS}
+                style={{ width: 140 }}
+              />
+            )}
+          </Space>
+
+          <Input.Search
+            placeholder={
+              isAdmin
+                ? "Filter by Ticket ID, title, or user"
+                : "Filter by Ticket ID or title"
+            }
+            allowClear
+            value={ticketSearch}
+            onChange={(e) => setTicketSearch(e.target.value)}
+            style={{ width: 280 }}
+          />
+        </div>
 
         <Table<AuditLogEntry>
           rowKey="id"
