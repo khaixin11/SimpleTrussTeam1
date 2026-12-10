@@ -60,7 +60,7 @@ Status = Literal["Open", "In Progress", "Completed", "Closed"]
 Role = Literal["Admin", "Client"]
 
 # Actions recorded in the audit log
-AuditAction = Literal["CREATED", "STATUS_CHANGED", "ASSIGNED", "CLOSED", "AI_TRIAGED", "DELETED"]
+AuditAction = Literal["CREATED", "STATUS_CHANGED", "ASSIGNED", "CLOSED", "AI_TRIAGED", "DELETED", "REPLIED"]
 
 
 # A file sent along with a new ticket. The bytes travel as base64 text inside the JSON.
@@ -209,3 +209,65 @@ class AuditLogView(BaseModel):
     actorRole: Literal["admin", "user"]
     details: str
     timestamp: str
+
+
+# JSON the client sends to post a reply on a ticket
+class TicketReplyCreateRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+# JSON shape of a reply on a ticket
+class TicketReplyView(BaseModel):
+    id: str
+    ticketId: str
+    authorId: Optional[str] = None
+    authorName: str
+    authorRole: Literal["admin", "user"]
+    message: str
+    createdAt: str
+
+
+SearchMode = Literal["hybrid"]
+
+
+class ChatHistoryItem(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class AIChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    history: List[ChatHistoryItem] = []
+    searchMode: SearchMode = "hybrid"
+
+
+class RAGChunkView(BaseModel):
+    chunkId: str
+    sourceType: Literal["ticket", "knowledge"]
+    sourceId: str
+    title: str
+    category: str
+    chunkIndex: int
+    snippet: str
+    score: float
+    keywordScore: float
+    semanticScore: float
+
+
+class AIChatResponse(BaseModel):
+    reply: str
+    sources: List[RAGChunkView]
+    searchMode: SearchMode
+    aiSource: Literal["gemini", "rag-fallback", "rbac-guardrail"]
+    embeddingMode: Literal["gemini", "local-semantic", "none"]
+    chunkCount: int
+    guardrailTriggered: bool = False
+    fallbackReason: Optional[str] = None
+
+
+class AISearchResponse(BaseModel):
+    query: str
+    searchMode: SearchMode
+    embeddingMode: Literal["gemini", "local-semantic"]
+    chunkCount: int
+    results: List[RAGChunkView]

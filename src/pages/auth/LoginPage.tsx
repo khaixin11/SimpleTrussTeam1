@@ -15,6 +15,16 @@ import { Link, useNavigate } from "react-router-dom";
 import { AuthSplitLayout } from "../../components/AuthSplitLayout";
 import { getHomePathForRole, useAuth } from "../../context/AuthContext";
 
+const REMEMBERED_EMAIL_KEY = "ai_service_desk_remembered_email";
+
+function readRememberedEmail(): string {
+  try {
+    return localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 interface LoginFormValues {
   email: string;
   password: string;
@@ -26,14 +36,26 @@ export function LoginPage() {
   const { token } = theme.useToken();
   const { message } = App.useApp();
   const navigate = useNavigate();
+
+  const [initialEmail] = useState<string>(() => readRememberedEmail());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(values: LoginFormValues) {
     setSubmitting(true);
     setError(null);
+    const trimmedEmail = values.email.trim();
     try {
-      const signedInUser = await login(values.email, values.password);
+      const signedInUser = await login(trimmedEmail, values.password);
+      try {
+        if (values.remember) {
+          localStorage.setItem(REMEMBERED_EMAIL_KEY, trimmedEmail);
+        } else {
+          localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
       message.success(`Welcome back, ${signedInUser.name}`);
       navigate(getHomePathForRole(signedInUser.role), { replace: true });
     } catch (err) {
@@ -76,7 +98,10 @@ export function LoginPage() {
       <Form<LoginFormValues>
         layout="vertical"
         size="large"
-        initialValues={{ remember: true }}
+        initialValues={{
+          email: initialEmail,
+          remember: Boolean(initialEmail),
+        }}
         onFinish={handleSubmit}
         requiredMark={false}
       >
@@ -122,7 +147,20 @@ export function LoginPage() {
           }}
         >
           <Form.Item name="remember" valuePropName="checked" noStyle>
-            <Checkbox disabled={submitting}>Remember me</Checkbox>
+            <Checkbox
+              disabled={submitting}
+              onChange={(e) => {
+                if (!e.target.checked) {
+                  try {
+                    localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+                  } catch {
+                    // Ignore storage errors
+                  }
+                }
+              }}
+            >
+              Remember me
+            </Checkbox>
           </Form.Item>
           <Link to="/forgot-password" style={{ color: token.colorPrimary }}>
             Forgot password?

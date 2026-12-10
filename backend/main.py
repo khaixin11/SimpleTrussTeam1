@@ -1,9 +1,10 @@
 from contextlib import asynccontextmanager
+import logging
 import os
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from repository import TicketRepository
+from fastapi.responses import JSONResponse
 from postgres_repository import PostgresRepository
 from ai_service import AIService
 from ticket_service import TicketService
@@ -11,28 +12,48 @@ from auth_service import AuthService
 from auth_controller import AuthController
 from controller import TicketController
 
-load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))  # reads backend/.env if it exists (DATABASE_URL, ADMIN_EMAIL, ...)
+log = logging.getLogger(__name__)
 
-# Supabase (Postgres) when DATABASE_URL is set, otherwise a local SQLite file so the app runs anywhere
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"), override=True)  # reads backend/.env (DATABASE_URL, ADMIN_EMAIL, GEMINI_API_KEY, ...)
+
 database_url = os.environ.get("DATABASE_URL")
-repo = PostgresRepository(database_url) if database_url else TicketRepository()
-print("Database:", "Supabase (Postgres)" if database_url else "local SQLite file (set DATABASE_URL in backend/.env for Supabase)")
+if not database_url:
+    raise RuntimeError(
+        "DATABASE_URL is required in backend/.env to connect to Supabase (Postgres)."
+    )
+
+repo = PostgresRepository(database_url)
+print("Database: Supabase (Postgres)")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
     # Close Postgres pool cleanly on shutdown / --reload so uvicorn never hangs on background pool threads
-    if hasattr(repo, "close"):
-        repo.close()
+    repo.close()
 
 
 app = FastAPI(title="AI Service Desk Mini System", lifespan=lifespan)
 
 # Let any frontend (any origin) call this API
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-# Wire the layers together: database -> services -> controllers
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, exc: Exception):
+    log.exception("Unhandled server error: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected internal server error occurred. Please try again later."},
+    )
+
+
+# Wire the layers together: Supabase Postgres -> services -> controllers
 auth_service = AuthService(repo)
 print(auth_service.create_admin_if_missing(os.environ.get("ADMIN_EMAIL"), os.environ.get("ADMIN_PASSWORD")))
 ticket_service = TicketService(repo, AIService())

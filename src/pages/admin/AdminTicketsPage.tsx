@@ -28,9 +28,11 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { getErrorStatus } from "../../api/apiError";
 import { getTickets, updateTicket } from "../../api/ticketApi";
 import { AiResultBadge, StatusBadge } from "../../components/Badges";
 import type { Ticket, TicketStatus } from "../../types/ticket";
+import { ErrorPage } from "../ErrorPage";
 
 type FilterTab = "All" | TicketStatus;
 
@@ -42,6 +44,7 @@ export function AdminTicketsPage() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number>(500);
   const [statusFilter, setStatusFilter] = useState<FilterTab>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function AdminTicketsPage() {
       const data = await getTickets();
       setTickets(data);
     } catch (err) {
+      setErrorStatus(getErrorStatus(err, 500));
       setError(
         err instanceof Error ? err.message : "Failed to load tickets."
       );
@@ -287,24 +291,33 @@ export function AdminTicketsPage() {
         </Col>
       </Row>
 
-      {error && (
-        <Alert
-          type="error"
-          showIcon
+      {error && tickets.length === 0 ? (
+        <ErrorPage
+          status={errorStatus}
           message={error}
-          action={
-            <Button
-              size="small"
-              icon={<ReloadOutlined />}
-              onClick={() => void loadTickets()}
-            >
-              Retry
-            </Button>
-          }
+          onRetry={() => void loadTickets()}
+          embedded
         />
-      )}
+      ) : (
+        <>
+          {error && (
+            <Alert
+              type="error"
+              showIcon
+              message={error}
+              action={
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  onClick={() => void loadTickets()}
+                >
+                  Retry
+                </Button>
+              }
+            />
+          )}
 
-      <Card
+          <Card
         style={{ borderRadius: 12, border: `1px solid ${token.colorBorderSecondary}` }}
         styles={{ body: { padding: 0 } }}
       >
@@ -366,6 +379,8 @@ export function AdminTicketsPage() {
           }}
         />
       </Card>
+        </>
+      )}
     </Space>
   );
 }

@@ -2,7 +2,7 @@ from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
-from models import AuditLog, Ticket, User
+from models import AuditLog, Ticket, TicketReply, User
 
 # A ticket joined with its assignee (u) and the person who opened it (c), so one query returns everything
 TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_email, u.password_hash AS u_hash,
@@ -11,7 +11,7 @@ TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_
 
 
 class PostgresRepository:
-    # Same methods as TicketRepository (repository.py), but the data lives in Postgres (Supabase)
+    # Persistence layer backed by Supabase (Postgres)
     def __init__(self, database_url, schema=None):
         options = f"-c search_path={schema}" if schema else None  # only the tests use their own schema
         # prepare_threshold=None keeps it working with Supabase's pooler;
@@ -93,14 +93,37 @@ class PostgresRepository:
             ticket_id TEXT NOT NULL,
             ticket_title TEXT NOT NULL,
             ticket_owner_id BIGINT REFERENCES users(id),
-            action TEXT NOT NULL CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED')),
+            action TEXT NOT NULL CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED', 'REPLIED')),
             actor_id BIGINT REFERENCES users(id),
             actor_name TEXT NOT NULL,
             actor_role TEXT NOT NULL CHECK (actor_role IN ('admin', 'user')),
             details TEXT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_action_check")
+        self.execute("ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_action_check CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED', 'REPLIED'))")
         self.execute("CREATE INDEX IF NOT EXISTS audit_logs_owner_idx ON audit_logs (ticket_owner_id)")
         self.execute("CREATE INDEX IF NOT EXISTS audit_logs_actor_idx ON audit_logs (actor_id)")
+        # Replies posted on tickets by admins, assignees, or submitters
+        self.execute("""CREATE TABLE IF NOT EXISTS ticket_replies (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+            author_id BIGINT NOT NULL REFERENCES users(id),
+            author_name TEXT NOT NULL,
+            author_role TEXT NOT NULL CHECK (author_role IN ('admin', 'user')),
+            message TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("CREATE INDEX IF NOT EXISTS ticket_replies_ticket_idx ON ticket_replies (ticket_id)")
+        # Chunked knowledge base entries (with cached semantic embeddings) for Hybrid RAG search & AI chat
+        self.execute("""CREATE TABLE IF NOT EXISTS knowledge_chunks (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            doc_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            chunk_index INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            embedding JSONB,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("CREATE INDEX IF NOT EXISTS knowledge_chunks_doc_idx ON knowledge_chunks (doc_id)")
 
     # Close the connections (used by the tests)
     def close(self):
@@ -238,12 +261,17 @@ class PostgresRepository:
         rows = self.query(TICKET_SELECT + " WHERE t.id = %s", (id,))
         return self.attach_files([self.row_to_ticket(rows[0])])[0] if rows else None
 
-    # Return tickets newest first: every ticket, or only the ones opened by this user id
-    def get_all_tickets(self, created_by=None):
-        if created_by is None:
+    # Return tickets newest first: every ticket (user_id=None), or tickets submitted by OR assigned to this user
+    def get_all_tickets(self, user_id=None):
+        if user_id is None:
             rows = self.query(TICKET_SELECT + " ORDER BY t.id DESC")
         else:
-            rows = self.query(TICKET_SELECT + " WHERE t.created_by = %s ORDER BY t.id DESC", (created_by,))
+            if not self.valid_id(user_id):
+                return []
+            rows = self.query(
+                TICKET_SELECT + " WHERE t.created_by = %s OR t.assignee_id = %s ORDER BY t.id DESC",
+                (user_id, user_id),
+            )
         return self.attach_files([self.row_to_ticket(row) for row in rows])
 
     # Delete a ticket (its files go with it)
@@ -316,7 +344,7 @@ class PostgresRepository:
     def count_audit_logs(self):
         return self.query("SELECT COUNT(*) AS count FROM audit_logs")[0]["count"]
 
-    # Return audit logs newest first: all entries for an Admin (user_id=None), or only entries for this Client's tickets/actions
+    # Return audit logs newest first: all entries for an Admin (user_id=None), or entries for this user's own/assigned tickets
     def get_audit_logs(self, user_id=None):
         if user_id is None:
             rows = self.query("SELECT * FROM audit_logs ORDER BY id DESC")
@@ -324,7 +352,79 @@ class PostgresRepository:
             if not self.valid_id(user_id):
                 return []
             rows = self.query(
-                "SELECT * FROM audit_logs WHERE ticket_owner_id = %s OR actor_id = %s ORDER BY id DESC",
-                (user_id, user_id),
+                """SELECT * FROM audit_logs
+                   WHERE ticket_owner_id = %s
+                      OR actor_id = %s
+                      OR ticket_id IN (SELECT CAST(id AS TEXT) FROM tickets WHERE assignee_id = %s)
+                   ORDER BY id DESC""",
+                (user_id, user_id, user_id),
             )
         return [self.row_to_audit_log(row) for row in rows]
+
+    # Store one reply on a ticket and give it its id
+    def save_reply(self, reply):
+        new_id = self.insert(
+            """INSERT INTO ticket_replies (ticket_id, author_id, author_name, author_role, message, created_at)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (reply.ticket_id, reply.author_id, reply.author_name, reply.author_role, reply.message, reply.created_at),
+        )
+        reply.id = str(new_id)
+        return reply
+
+    # Return all replies on a ticket, oldest first (conversation order)
+    def get_replies(self, ticket_id):
+        if not self.valid_id(ticket_id):
+            return []
+        rows = self.query("SELECT * FROM ticket_replies WHERE ticket_id = %s ORDER BY id ASC", (ticket_id,))
+        return [
+            TicketReply(
+                id=str(row["id"]),
+                ticket_id=row["ticket_id"],
+                author_id=row["author_id"],
+                author_name=row["author_name"],
+                author_role=row["author_role"],
+                message=row["message"],
+                created_at=row["created_at"].isoformat(),
+            )
+            for row in rows
+        ]
+
+    # Number of stored knowledge base chunks
+    def count_knowledge_chunks(self):
+        return self.query("SELECT COUNT(*) AS count FROM knowledge_chunks")[0]["count"]
+
+    # Remove existing knowledge chunks so updated whole-word chunks replace old ones cleanly
+    def clear_knowledge_chunks(self):
+        self.execute("DELETE FROM knowledge_chunks")
+
+    # Store one chunked knowledge base document segment
+    def save_knowledge_chunk(self, doc_id, title, category, chunk_index, content, embedding=None):
+        return self.insert(
+            """INSERT INTO knowledge_chunks (doc_id, title, category, chunk_index, content, embedding)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (doc_id, title, category, chunk_index, content, Jsonb(embedding) if embedding is not None else None),
+        )
+
+    # Update cached semantic embedding for an existing knowledge chunk
+    def update_knowledge_chunk_embedding(self, chunk_id, embedding):
+        if self.valid_id(chunk_id):
+            self.execute(
+                "UPDATE knowledge_chunks SET embedding = %s WHERE id = %s",
+                (Jsonb(embedding), chunk_id),
+            )
+
+    # Return all stored knowledge base chunks
+    def get_knowledge_chunks(self):
+        rows = self.query("SELECT * FROM knowledge_chunks ORDER BY id ASC")
+        return [
+            {
+                "id": str(row["id"]),
+                "doc_id": row["doc_id"],
+                "title": row["title"],
+                "category": row["category"],
+                "chunk_index": row["chunk_index"],
+                "content": row["content"],
+                "embedding": row["embedding"],
+            }
+            for row in rows
+        ]

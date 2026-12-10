@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { getHomePathForRole, useAuth } from "../context/AuthContext";
+import { ErrorPage } from "../pages/ErrorPage";
 import type { Role } from "../types/ticket";
+import { PortalLayout } from "./PortalLayout";
 
 interface ProtectedRouteProps {
   allowedRole?: Role;
@@ -17,7 +19,15 @@ export function ProtectedRoute({ allowedRole, children }: ProtectedRouteProps) {
   }
 
   if (allowedRole && user.role !== allowedRole) {
-    return <Navigate to={getHomePathForRole(user.role)} replace />;
+    return (
+      <PortalLayout>
+        <ErrorPage
+          status={403}
+          message={`Your account role (${user.role === "admin" ? "Admin" : "User"}) does not have permission to access this page.`}
+          embedded
+        />
+      </PortalLayout>
+    );
   }
 
   return <>{children}</>;

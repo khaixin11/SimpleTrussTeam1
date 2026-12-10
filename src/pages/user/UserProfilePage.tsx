@@ -21,7 +21,6 @@ import {
   theme,
 } from "antd";
 import { useState } from "react";
-import { USE_MOCK } from "../../api/ticketApi";
 import { useAuth } from "../../context/AuthContext";
 import {
   getPasswordChecks,
@@ -256,24 +255,22 @@ export function UserProfilePage() {
               <Form.Item>
                 {showPasswordFields ? (
                   <Space direction="vertical" style={{ width: "100%" }}>
-                    {!USE_MOCK && (
-                      <Form.Item
-                        name="currentPassword"
-                        label="Current Password"
-                        rules={[
-                          {
-                            required: true,
-                            message:
-                              "Enter your current password to set a new one.",
-                          },
-                        ]}
-                      >
-                        <Input.Password
-                          autoComplete="current-password"
-                          disabled={saving}
-                        />
-                      </Form.Item>
-                    )}
+                    <Form.Item
+                      name="currentPassword"
+                      label="Current Password"
+                      rules={[
+                        {
+                          required: true,
+                          message:
+                            "Enter your current password to set a new one.",
+                        },
+                      ]}
+                    >
+                      <Input.Password
+                        autoComplete="current-password"
+                        disabled={saving}
+                      />
+                    </Form.Item>
                     <Form.Item
                       name="newPassword"
                       label="New Password"

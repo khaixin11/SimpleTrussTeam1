@@ -119,3 +119,26 @@ class AuditLog:
             "details": self.details,
             "timestamp": self.timestamp,
         }
+
+
+class TicketReply:
+    # One message/reply posted on a ticket by an Admin, assignee, or submitter
+    def __init__(self, id, ticket_id, author_id, author_name, author_role, message, created_at=None):
+        self.id = id  # None until the repository saves it
+        self.ticket_id = str(ticket_id)
+        self.author_id = str(author_id) if author_id is not None else None
+        self.author_name = author_name
+        self.author_role = "admin" if str(author_role).lower() == "admin" else "user"
+        self.message = message
+        self.created_at = created_at or datetime.now(timezone.utc).isoformat()
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "ticketId": self.ticket_id,
+            "authorId": self.author_id,
+            "authorName": self.author_name,
+            "authorRole": self.author_role,
+            "message": self.message,
+            "createdAt": self.created_at,
+        }

@@ -14,8 +14,10 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getAuditLogs, getTickets, USE_MOCK } from "../api/ticketApi";
+import { getErrorStatus } from "../api/apiError";
+import { getAuditLogs } from "../api/ticketApi";
 import { useAuth } from "../context/AuthContext";
+import { ErrorPage } from "./ErrorPage";
 import type { AuditAction, AuditLogEntry, Role } from "../types/ticket";
 
 const ACTION_TAG_COLOR: Record<AuditAction, string> = {
@@ -25,6 +27,7 @@ const ACTION_TAG_COLOR: Record<AuditAction, string> = {
   CLOSED: "default",
   AI_TRIAGED: "purple",
   DELETED: "red",
+  REPLIED: "geekblue",
 };
 
 const ACTION_OPTIONS: { value: "ALL" | AuditAction; label: string }[] = [
@@ -33,6 +36,7 @@ const ACTION_OPTIONS: { value: "ALL" | AuditAction; label: string }[] = [
   { value: "AI_TRIAGED", label: "AI_TRIAGED" },
   { value: "ASSIGNED", label: "ASSIGNED" },
   { value: "STATUS_CHANGED", label: "STATUS_CHANGED" },
+  { value: "REPLIED", label: "REPLIED" },
   { value: "CLOSED", label: "CLOSED" },
   { value: "DELETED", label: "DELETED" },
 ];
@@ -51,6 +55,7 @@ export function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number>(500);
   const [actionFilter, setActionFilter] = useState<"ALL" | AuditAction>("ALL");
   const [roleFilter, setRoleFilter] = useState<"ALL" | Role>("ALL");
   const [ticketSearch, setTicketSearch] = useState("");
@@ -59,43 +64,19 @@ export function AuditLogPage() {
     setLoading(true);
     setError(null);
     try {
-      if (!USE_MOCK) {
-        // Real backend strictly scopes /audit-logs per signed-in account:
-        // Admin receives all system logs; Client receives only logs for their own account/tickets.
-        const scopedLogs = await getAuditLogs();
-        setLogs(scopedLogs);
-      } else if (isAdmin) {
-        const allLogs = await getAuditLogs();
-        setLogs(allLogs);
-      } else {
-        const [allLogs, allTickets] = await Promise.all([
-          getAuditLogs(),
-          getTickets(),
-        ]);
-        const myTicketIds = new Set(
-          allTickets
-            .filter(
-              (t) =>
-                t.createdBy.id === user?.id ||
-                t.createdBy.email.toLowerCase() === user?.email.toLowerCase()
-            )
-            .map((t) => t.id)
-        );
-        const myLogs = allLogs.filter(
-          (entry) =>
-            myTicketIds.has(entry.ticketId) ||
-            entry.actorName.toLowerCase() === user?.name.toLowerCase()
-        );
-        setLogs(myLogs);
-      }
+      // Backend strictly scopes /audit-logs per signed-in account:
+      // Admin receives all system logs; Client receives only logs for their own/assigned tickets.
+      const scopedLogs = await getAuditLogs();
+      setLogs(scopedLogs);
     } catch (err) {
+      setErrorStatus(getErrorStatus(err, 500));
       setError(
         err instanceof Error ? err.message : "Failed to load audit logs."
       );
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, user]);
+  }, []);
 
   useEffect(() => {
     void loadLogs();
@@ -223,24 +204,33 @@ export function AuditLogPage() {
         </Button>
       </div>
 
-      {error && (
-        <Alert
-          type="error"
-          showIcon
+      {error && logs.length === 0 ? (
+        <ErrorPage
+          status={errorStatus}
           message={error}
-          action={
-            <Button
-              size="small"
-              icon={<ReloadOutlined />}
-              onClick={() => void loadLogs()}
-            >
-              Retry
-            </Button>
-          }
+          onRetry={() => void loadLogs()}
+          embedded
         />
-      )}
+      ) : (
+        <>
+          {error && (
+            <Alert
+              type="error"
+              showIcon
+              message={error}
+              action={
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  onClick={() => void loadLogs()}
+                >
+                  Retry
+                </Button>
+              }
+            />
+          )}
 
-      <Card
+          <Card
         style={{
           borderRadius: 12,
           border: `1px solid ${token.colorBorderSecondary}`,
@@ -305,6 +295,8 @@ export function AuditLogPage() {
           }}
         />
       </Card>
+        </>
+      )}
     </Space>
   );
 }

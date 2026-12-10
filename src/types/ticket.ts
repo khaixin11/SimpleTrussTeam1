@@ -52,7 +52,8 @@ export type AuditAction =
   | "ASSIGNED"
   | "CLOSED"
   | "AI_TRIAGED"
-  | "DELETED";
+  | "DELETED"
+  | "REPLIED";
 
 export interface AuditLogEntry {
   id: string;
@@ -63,6 +64,47 @@ export interface AuditLogEntry {
   actorRole: Role;
   details: string;
   timestamp: string;
+}
+
+export interface TicketReply {
+  id: string;
+  ticketId: string;
+  authorId?: string;
+  authorName: string;
+  authorRole: Role;
+  message: string;
+  createdAt: string;
+}
+
+export type SearchMode = "hybrid";
+
+export interface ChatHistoryItem {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface RAGChunk {
+  chunkId: string;
+  sourceType: "ticket" | "knowledge";
+  sourceId: string;
+  title: string;
+  category: string;
+  chunkIndex: number;
+  snippet: string;
+  score: number;
+  keywordScore: number;
+  semanticScore: number;
+}
+
+export interface AIChatResponse {
+  reply: string;
+  sources: RAGChunk[];
+  searchMode: SearchMode;
+  aiSource: "gemini" | "rag-fallback" | "rbac-guardrail";
+  embeddingMode: "gemini" | "local-semantic" | "none";
+  chunkCount: number;
+  guardrailTriggered?: boolean;
+  fallbackReason?: string | null;
 }
 
 export const ISSUE_CATEGORIES = [

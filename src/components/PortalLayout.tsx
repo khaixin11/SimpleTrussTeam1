@@ -1,5 +1,6 @@
 import {
   AuditOutlined,
+  BellOutlined,
   CustomerServiceOutlined,
   DownOutlined,
   LogoutOutlined,
@@ -9,7 +10,9 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import {
+  App,
   Avatar,
+  Badge,
   Button,
   Dropdown,
   Layout,
@@ -19,18 +22,114 @@ import {
   theme,
 } from "antd";
 import type { MenuProps } from "antd";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { getTickets } from "../api/ticketApi";
 import { getHomePathForRole, useAuth } from "../context/AuthContext";
 import { useThemeMode } from "../context/ThemeContext";
+import type { Ticket } from "../types/ticket";
+import { AiChatWidget } from "./AiChatWidget";
 
 const { Header, Content } = Layout;
+const SEEN_ASSIGNED_KEY = "ai_service_desk_seen_assigned_tickets";
+
+function readSeenAssignments(): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(SEEN_ASSIGNED_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenAssignments(seen: Set<string>): void {
+  try {
+    sessionStorage.setItem(SEEN_ASSIGNED_KEY, JSON.stringify([...seen]));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function PortalLayout({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const { isDarkMode, toggleTheme } = useThemeMode();
+  const { notification } = App.useApp();
   const { token } = theme.useToken();
   const navigate = useNavigate();
+
+  const [assignedTickets, setAssignedTickets] = useState<Ticket[]>([]);
+
+  const checkAssignedTickets = useCallback(async () => {
+    if (!user || user.role !== "user") {
+      setAssignedTickets([]);
+      return;
+    }
+    try {
+      const tickets = await getTickets();
+      const myAssignedActive = tickets.filter(
+        (t) =>
+          t.assignee?.id === user.id &&
+          (t.status === "Open" || t.status === "In Progress")
+      );
+      setAssignedTickets(myAssignedActive);
+
+      const seen = readSeenAssignments();
+      let changed = false;
+      for (const ticket of myAssignedActive) {
+        const key = `${user.id}:${ticket.id}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          changed = true;
+          const notifKey = `assigned-${ticket.id}`;
+          notification.info({
+            key: notifKey,
+            message: `Ticket #${ticket.id} Assigned to You`,
+            description: (
+              <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                <Typography.Text strong>{ticket.title}</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Submitted by {ticket.createdBy.name} • Status: {ticket.status}
+                </Typography.Text>
+              </Space>
+            ),
+            btn: (
+              <Button
+                type="primary"
+                size="small"
+                onClick={() => {
+                  notification.destroy(notifKey);
+                  navigate(
+                    `/user/tickets?tab=assigned&open=${encodeURIComponent(
+                      ticket.id
+                    )}`
+                  );
+                }}
+              >
+                Open &amp; Reply
+              </Button>
+            ),
+            duration: 12,
+            placement: "topRight",
+          });
+        }
+      }
+      if (changed) {
+        saveSeenAssignments(seen);
+      }
+    } catch {
+      // Ignore transient polling failures
+    }
+  }, [user, notification, navigate]);
+
+  useEffect(() => {
+    if (!user || user.role !== "user") return;
+    void checkAssignedTickets();
+    const timer = window.setInterval(() => {
+      void checkAssignedTickets();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [user, checkAssignedTickets]);
 
   if (!user) {
     return <>{children}</>;
@@ -50,13 +149,53 @@ export function PortalLayout({ children }: { children: ReactNode }) {
 
   const homePath = getHomePathForRole(user.role);
 
+  const assignedMenuItems: MenuProps["items"] =
+    assignedTickets.length > 0
+      ? [
+          {
+            key: "header",
+            type: "group",
+            label: `Assigned Tasks (${assignedTickets.length})`,
+            children: assignedTickets.map((t) => ({
+              key: `assigned-${t.id}`,
+              label: (
+                <Space direction="vertical" size={0}>
+                  <Typography.Text strong style={{ fontSize: 13 }}>
+                    #{t.id} {t.title}
+                  </Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                    {t.status} • From {t.createdBy.name}
+                  </Typography.Text>
+                </Space>
+              ),
+              onClick: () =>
+                navigate(
+                  `/user/tickets?tab=assigned&open=${encodeURIComponent(t.id)}`
+                ),
+            })),
+          },
+          { type: "divider" },
+          {
+            key: "view-all-assigned",
+            label: "View all assigned tickets",
+            onClick: () => navigate("/user/tickets?tab=assigned"),
+          },
+        ]
+      : [
+          {
+            key: "none",
+            disabled: true,
+            label: "No active tickets assigned to you",
+          },
+        ];
+
   const userMenuItems: MenuProps["items"] =
     user.role === "user"
       ? [
           {
             key: "my-tickets",
             icon: <UnorderedListOutlined />,
-            label: "My Tickets",
+            label: "My Tickets & Tasks",
             onClick: () => navigate("/user/tickets"),
           },
           {
@@ -166,9 +305,26 @@ export function PortalLayout({ children }: { children: ReactNode }) {
           </Link>
 
           <Space size="middle">
+            {user.role === "user" && (
+              <Dropdown
+                menu={{ items: assignedMenuItems }}
+                trigger={["click"]}
+                placement="bottomRight"
+              >
+                <Badge count={assignedTickets.length} size="small" offset={[-2, 4]}>
+                  <Button
+                    shape="circle"
+                    aria-label="Assigned ticket notifications"
+                    icon={<BellOutlined />}
+                  />
+                </Badge>
+              </Dropdown>
+            )}
             <Button
               shape="circle"
-              aria-label={isDarkMode ? "Switch to light theme" : "Switch to dark theme"}
+              aria-label={
+                isDarkMode ? "Switch to light theme" : "Switch to dark theme"
+              }
               icon={isDarkMode ? <SunOutlined /> : <MoonOutlined />}
               onClick={toggleTheme}
             />
@@ -209,6 +365,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       >
         {children}
       </Content>
+      <AiChatWidget />
     </Layout>
   );
 }
