@@ -1,5 +1,9 @@
 import type {
+  Attachment,
+  AuditAction,
+  AuditLogEntry,
   CreateTicketPayload,
+  Role,
   Ticket,
   TicketStatus,
   UpdateTicketPayload,
@@ -9,78 +13,268 @@ import type {
 const USE_MOCK = true;
 const BASE_URL = "http://localhost:8000";
 
-const MOCK_USERS: User[] = [
-  { id: "u-1", name: "Alice Chen", email: "alice@servicedesk.ai", role: "Support Lead" },
-  { id: "u-2", name: "Marcus Vance", email: "marcus@servicedesk.ai", role: "Systems Engineer" },
-  { id: "u-3", name: "Priya Nair", email: "priya@servicedesk.ai", role: "IT Specialist" },
-  { id: "u-4", name: "Daniel Kim", email: "daniel@servicedesk.ai", role: "Security Ops" },
+export const MOCK_USERS: User[] = [
+  {
+    id: "u-1",
+    name: "Jordan Lee",
+    email: "jordan@company.com",
+    role: "user",
+    department: "Product Design",
+  },
+  {
+    id: "u-2",
+    name: "Maya Patel",
+    email: "maya@company.com",
+    role: "user",
+    department: "Finance",
+  },
+  {
+    id: "a-1",
+    name: "SimpleTruss Admin",
+    email: "admin@simpletruss.com",
+    role: "admin",
+    department: "IT Operations",
+  },
+  {
+    id: "a-2",
+    name: "Marcus Vance",
+    email: "marcus@simpletruss.com",
+    role: "admin",
+    department: "Infrastructure",
+  },
 ];
 
 let mockTickets: Ticket[] = [
   {
-    id: "t-101",
+    id: "TKT-101",
     title: "VPN disconnects every 15 minutes on macOS",
     description:
       "After updating to the latest macOS point release, the corporate WireGuard tunnel drops every 15 minutes and requires manual reconnection.",
+    category: "Network & Wi-Fi",
     status: "Open",
-    assignee: MOCK_USERS[0],
+    createdBy: MOCK_USERS[0],
+    assignee: MOCK_USERS[2],
     aiResult: "Network & VPN • High Priority",
+    attachments: [
+      {
+        name: "wireguard-diagnostic.log",
+        url: "#",
+        size: 14280,
+        type: "text/plain",
+      },
+    ],
+    createdAt: "2026-12-09T09:15:00Z",
   },
   {
-    id: "t-102",
+    id: "TKT-102",
     title: "Request access to production analytics dashboard",
     description:
       "Need read-only permissions for the Q4 product telemetry workspace to prepare the weekly stakeholder report.",
+    category: "Software & Accounts",
     status: "In Progress",
-    assignee: MOCK_USERS[2],
+    createdBy: MOCK_USERS[0],
+    assignee: MOCK_USERS[3],
     aiResult: "Access Request • Standard",
+    createdAt: "2026-12-08T14:30:00Z",
   },
   {
-    id: "t-103",
+    id: "TKT-103",
     title: "Laptop battery swelling on engineering loaner",
     description:
       "Trackpad is slightly raised on loaner MacBook #42. Device has been powered off and placed in safe storage.",
+    category: "Hardware & Devices",
     status: "Completed",
-    assignee: MOCK_USERS[1],
+    createdBy: MOCK_USERS[1],
+    assignee: MOCK_USERS[2],
     aiResult: "Hardware Replacement • Urgent",
+    createdAt: "2026-12-07T11:05:00Z",
   },
   {
-    id: "t-104",
+    id: "TKT-104",
     title: "Intermittent 502 error on internal billing portal",
     description:
       "Finance team sees occasional 502 Bad Gateway responses when exporting monthly invoice PDFs.",
+    category: "Bug Report",
     status: "Open",
+    createdBy: MOCK_USERS[1],
     assignee: null,
     aiResult: "Unclassified (AI unavailable)",
+    createdAt: "2026-12-10T08:40:00Z",
+  },
+  {
+    id: "TKT-105",
+    title: "Test ticket submitted by mistake",
+    description: "Accidentally clicked submit while testing the portal.",
+    category: "Others",
+    status: "Closed",
+    createdBy: MOCK_USERS[0],
+    assignee: null,
+    aiResult: "General Inquiry • Low Priority",
+    createdAt: "2026-12-06T16:10:00Z",
   },
 ];
 
-function delay(ms = 250): Promise<void> {
+let mockAuditLogs: AuditLogEntry[] = [
+  {
+    id: "AUD-1001",
+    ticketId: "TKT-101",
+    ticketTitle: "VPN disconnects every 15 minutes on macOS",
+    action: "CREATED",
+    actorName: "Jordan Lee",
+    actorRole: "user",
+    details: "Ticket created under Network & Wi-Fi",
+    timestamp: "2026-12-09T09:15:00Z",
+  },
+  {
+    id: "AUD-1002",
+    ticketId: "TKT-101",
+    ticketTitle: "VPN disconnects every 15 minutes on macOS",
+    action: "AI_TRIAGED",
+    actorName: "AI Triage Engine",
+    actorRole: "admin",
+    details: 'Classified as "Network & VPN • High Priority"',
+    timestamp: "2026-12-09T09:15:02Z",
+  },
+  {
+    id: "AUD-1003",
+    ticketId: "TKT-102",
+    ticketTitle: "Request access to production analytics dashboard",
+    action: "ASSIGNED",
+    actorName: "SimpleTruss Admin",
+    actorRole: "admin",
+    details: "Assigned to Marcus Vance",
+    timestamp: "2026-12-08T15:00:00Z",
+  },
+  {
+    id: "AUD-1004",
+    ticketId: "TKT-102",
+    ticketTitle: "Request access to production analytics dashboard",
+    action: "STATUS_CHANGED",
+    actorName: "Marcus Vance",
+    actorRole: "admin",
+    details: "Status changed from Open to In Progress",
+    timestamp: "2026-12-08T15:05:00Z",
+  },
+  {
+    id: "AUD-1005",
+    ticketId: "TKT-103",
+    ticketTitle: "Laptop battery swelling on engineering loaner",
+    action: "STATUS_CHANGED",
+    actorName: "SimpleTruss Admin",
+    actorRole: "admin",
+    details: "Status changed from In Progress to Completed",
+    timestamp: "2026-12-07T16:45:00Z",
+  },
+  {
+    id: "AUD-1006",
+    ticketId: "TKT-105",
+    ticketTitle: "Test ticket submitted by mistake",
+    action: "CLOSED",
+    actorName: "Jordan Lee",
+    actorRole: "user",
+    details: "Ticket closed by requester",
+    timestamp: "2026-12-06T16:12:00Z",
+  },
+];
+
+function delay(ms = 220): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function classifyMockTicket(title: string, description: string): string {
-  const text = `${title} ${description}`.toLowerCase();
+function mapBackendUser(raw: unknown): User {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const roleValue = data.role === "admin" ? "admin" : "user";
+  return {
+    id: String(data.id ?? data.user_id ?? ""),
+    name: String(data.name ?? data.full_name ?? "Unknown User"),
+    email: String(data.email ?? ""),
+    role: roleValue as Role,
+    department: data.department ? String(data.department) : undefined,
+  };
+}
+
+function mapBackendAttachment(raw: unknown): Attachment {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  return {
+    name: String(data.name ?? data.filename ?? "attachment"),
+    url: String(data.url ?? data.file_url ?? "#"),
+    size: typeof data.size === "number" ? data.size : undefined,
+    type: data.type
+      ? String(data.type)
+      : data.content_type
+      ? String(data.content_type)
+      : undefined,
+  };
+}
+
+export function mapBackendTicket(raw: unknown): Ticket {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const rawAssignee = data.assignee ?? data.assigned_to ?? null;
+  const rawCreatedBy = data.createdBy ?? data.created_by;
+  const rawAttachments = Array.isArray(data.attachments)
+    ? data.attachments.map(mapBackendAttachment)
+    : undefined;
+
+  return {
+    id: String(data.id ?? data.ticket_id ?? ""),
+    title: String(data.title ?? ""),
+    description: String(data.description ?? ""),
+    category: String(data.category ?? "Others"),
+    status: (data.status as TicketStatus) ?? "Open",
+    createdBy: mapBackendUser(rawCreatedBy),
+    assignee: rawAssignee ? mapBackendUser(rawAssignee) : null,
+    aiResult: String(
+      data.aiResult ?? data.ai_result ?? "Unclassified (AI unavailable)"
+    ),
+    attachments: rawAttachments,
+    createdAt: String(
+      data.createdAt ?? data.created_at ?? new Date().toISOString()
+    ),
+  };
+}
+
+function classifyMockTicket(
+  title: string,
+  description: string,
+  category?: string
+): string {
+  const text = `${title} ${description} ${category ?? ""}`.toLowerCase();
   if (text.includes("vpn") || text.includes("wifi") || text.includes("network")) {
-    return "Network & VPN • Standard";
+    return "Network & VPN • High Priority";
   }
-  if (text.includes("access") || text.includes("permission") || text.includes("login")) {
-    return "Access Request • Standard";
-  }
-  if (text.includes("laptop") || text.includes("hardware") || text.includes("monitor")) {
+  if (text.includes("hardware") || text.includes("laptop") || text.includes("battery")) {
     return "Hardware Support • Standard";
   }
-  if (text.includes("error") || text.includes("bug") || text.includes("crash")) {
-    return "Application Issue • Medium Priority";
+  if (text.includes("access") || text.includes("account") || text.includes("software")) {
+    return "Access & Software • Standard";
+  }
+  if (text.includes("bug") || text.includes("error") || text.includes("crash")) {
+    return "Application Bug • Medium Priority";
+  }
+  if (text.includes("feature")) {
+    return "Feature Request • Low Priority";
   }
   return "General IT Inquiry • Standard";
 }
 
 function isValidMockTransition(from: TicketStatus, to: TicketStatus): boolean {
   if (from === to) return true;
+  if (to === "Closed" && (from === "Open" || from === "In Progress")) return true;
   if (from === "Open" && to === "In Progress") return true;
   if (from === "In Progress" && (to === "Open" || to === "Completed")) return true;
   return false;
+}
+
+function readCurrentMockUser(): User {
+  try {
+    const raw = localStorage.getItem("ai_service_desk_user");
+    if (raw) {
+      return JSON.parse(raw) as User;
+    }
+  } catch {
+    // Fallback to default mock user
+  }
+  return MOCK_USERS[0];
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
@@ -94,7 +288,6 @@ async function handleResponse<T>(response: Response): Promise<T> {
         message = errorBody.message;
       }
     } catch {
-      // Fallback to status text when body is not JSON
       if (response.statusText) {
         message = `${response.status} ${response.statusText}`;
       }
@@ -104,27 +297,71 @@ async function handleResponse<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
+function appendMockAuditLog(
+  entry: Omit<AuditLogEntry, "id" | "timestamp">
+): void {
+  const newEntry: AuditLogEntry = {
+    ...entry,
+    id: `AUD-${1000 + mockAuditLogs.length + 1}`,
+    timestamp: new Date().toISOString(),
+  };
+  mockAuditLogs = [newEntry, ...mockAuditLogs];
+}
+
+export function mapBackendAuditLog(raw: unknown): AuditLogEntry {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const actorRole: Role =
+    data.actorRole === "admin" || data.actor_role === "admin"
+      ? "admin"
+      : "user";
+
+  return {
+    id: String(data.id ?? data.log_id ?? ""),
+    ticketId: String(data.ticketId ?? data.ticket_id ?? ""),
+    ticketTitle: String(data.ticketTitle ?? data.ticket_title ?? ""),
+    action: (data.action as AuditAction) ?? "STATUS_CHANGED",
+    actorName: String(data.actorName ?? data.actor_name ?? "System"),
+    actorRole,
+    details: String(data.details ?? ""),
+    timestamp: String(
+      data.timestamp ?? data.created_at ?? new Date().toISOString()
+    ),
+  };
+}
+
+export async function getAuditLogs(): Promise<AuditLogEntry[]> {
+  if (USE_MOCK) {
+    await delay(180);
+    return mockAuditLogs.map((entry) => ({ ...entry }));
+  }
+  const response = await fetch(`${BASE_URL}/audit-logs`);
+  const data = await handleResponse<unknown[]>(response);
+  return data.map(mapBackendAuditLog);
+}
+
 export async function getUsers(): Promise<User[]> {
   if (USE_MOCK) {
     await delay(150);
     return [...MOCK_USERS];
   }
   const response = await fetch(`${BASE_URL}/users`);
-  return handleResponse<User[]>(response);
+  const data = await handleResponse<unknown[]>(response);
+  return data.map(mapBackendUser);
 }
 
 export async function getTickets(): Promise<Ticket[]> {
   if (USE_MOCK) {
-    await delay(250);
+    await delay(220);
     return mockTickets.map((ticket) => ({ ...ticket }));
   }
   const response = await fetch(`${BASE_URL}/tickets`);
-  return handleResponse<Ticket[]>(response);
+  const data = await handleResponse<unknown[]>(response);
+  return data.map(mapBackendTicket);
 }
 
 export async function getTicketById(id: string): Promise<Ticket> {
   if (USE_MOCK) {
-    await delay(200);
+    await delay(180);
     const ticket = mockTickets.find((item) => item.id === id);
     if (!ticket) {
       throw new Error(`Ticket "${id}" not found.`);
@@ -132,35 +369,88 @@ export async function getTicketById(id: string): Promise<Ticket> {
     return { ...ticket };
   }
   const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`);
-  return handleResponse<Ticket>(response);
+  const data = await handleResponse<unknown>(response);
+  return mapBackendTicket(data);
 }
 
 export async function createTicket(payload: CreateTicketPayload): Promise<Ticket> {
   if (USE_MOCK) {
-    await delay(350);
-    const assignee = payload.assigneeId
-      ? MOCK_USERS.find((user) => user.id === payload.assigneeId) ?? null
-      : null;
+    await delay(300);
+    const attachments: Attachment[] | undefined = payload.file
+      ? [
+          {
+            name: payload.file.name,
+            url: URL.createObjectURL(payload.file),
+            size: payload.file.size,
+            type: payload.file.type,
+          },
+        ]
+      : undefined;
 
     const newTicket: Ticket = {
-      id: `t-${100 + mockTickets.length + 1}`,
+      id: `TKT-${100 + mockTickets.length + 1}`,
       title: payload.title.trim(),
       description: payload.description.trim(),
+      category: payload.category || "Others",
       status: "Open",
-      assignee,
-      aiResult: classifyMockTicket(payload.title, payload.description),
+      createdBy: readCurrentMockUser(),
+      assignee: null,
+      aiResult: classifyMockTicket(
+        payload.title,
+        payload.description,
+        payload.category
+      ),
+      attachments,
+      createdAt: new Date().toISOString(),
     };
 
     mockTickets = [newTicket, ...mockTickets];
+    const actor = newTicket.createdBy;
+    appendMockAuditLog({
+      ticketId: newTicket.id,
+      ticketTitle: newTicket.title,
+      action: "CREATED",
+      actorName: actor.name,
+      actorRole: actor.role,
+      details: `Ticket created under ${newTicket.category}`,
+    });
+    appendMockAuditLog({
+      ticketId: newTicket.id,
+      ticketTitle: newTicket.title,
+      action: "AI_TRIAGED",
+      actorName: "AI Triage Engine",
+      actorRole: "admin",
+      details: `Classified as "${newTicket.aiResult}"`,
+    });
     return { ...newTicket };
   }
 
-  const response = await fetch(`${BASE_URL}/tickets`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return handleResponse<Ticket>(response);
+  let response: Response;
+  if (payload.file) {
+    const formData = new FormData();
+    formData.append("title", payload.title);
+    formData.append("description", payload.description);
+    formData.append("category", payload.category);
+    formData.append("file", payload.file);
+
+    response = await fetch(`${BASE_URL}/tickets`, {
+      method: "POST",
+      body: formData,
+    });
+  } else {
+    response = await fetch(`${BASE_URL}/tickets`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: payload.title,
+        description: payload.description,
+        category: payload.category,
+      }),
+    });
+  }
+
+  const data = await handleResponse<unknown>(response);
+  return mapBackendTicket(data);
 }
 
 export async function updateTicket(
@@ -168,7 +458,7 @@ export async function updateTicket(
   payload: UpdateTicketPayload
 ): Promise<Ticket> {
   if (USE_MOCK) {
-    await delay(250);
+    await delay(220);
     const index = mockTickets.findIndex((item) => item.id === id);
     if (index === -1) {
       throw new Error(`Ticket "${id}" not found.`);
@@ -196,6 +486,35 @@ export async function updateTicket(
     };
 
     mockTickets = mockTickets.map((item) => (item.id === id ? updated : item));
+    const actor = readCurrentMockUser();
+
+    if (payload.status && payload.status !== current.status) {
+      appendMockAuditLog({
+        ticketId: updated.id,
+        ticketTitle: updated.title,
+        action: payload.status === "Closed" ? "CLOSED" : "STATUS_CHANGED",
+        actorName: actor.name,
+        actorRole: actor.role,
+        details: `Status changed from ${current.status} to ${payload.status}`,
+      });
+    }
+
+    if (
+      payload.assigneeId !== undefined &&
+      (current.assignee?.id ?? "") !== payload.assigneeId
+    ) {
+      appendMockAuditLog({
+        ticketId: updated.id,
+        ticketTitle: updated.title,
+        action: "ASSIGNED",
+        actorName: actor.name,
+        actorRole: actor.role,
+        details: updated.assignee
+          ? `Assigned to ${updated.assignee.name}`
+          : "Ticket unassigned",
+      });
+    }
+
     return { ...updated };
   }
 
@@ -204,5 +523,6 @@ export async function updateTicket(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  return handleResponse<Ticket>(response);
+  const data = await handleResponse<unknown>(response);
+  return mapBackendTicket(data);
 }

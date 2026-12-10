@@ -1,8 +1,14 @@
-import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
-import { useAuth } from "../context/AuthContext";
+import { Navigate, useLocation } from "react-router-dom";
+import { getHomePathForRole, useAuth } from "../context/AuthContext";
+import type { Role } from "../types/ticket";
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
+interface ProtectedRouteProps {
+  allowedRole?: Role;
+  children: ReactNode;
+}
+
+export function ProtectedRoute({ allowedRole, children }: ProtectedRouteProps) {
   const { user } = useAuth();
   const location = useLocation();
 
@@ -10,5 +16,27 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
+  if (allowedRole && user.role !== allowedRole) {
+    return <Navigate to={getHomePathForRole(user.role)} replace />;
+  }
+
   return <>{children}</>;
+}
+
+export function GuestRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+
+  if (user) {
+    return <Navigate to={getHomePathForRole(user.role)} replace />;
+  }
+
+  return <>{children}</>;
+}
+
+export function RoleRootRedirect() {
+  const { user } = useAuth();
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return <Navigate to={getHomePathForRole(user.role)} replace />;
 }

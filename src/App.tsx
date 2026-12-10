@@ -1,14 +1,22 @@
-import { App as AntdApp, ConfigProvider, Layout } from "antd";
+import { App as AntdApp, ConfigProvider } from "antd";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { Navbar } from "./components/Navbar";
-import { ProtectedRoute } from "./components/ProtectedRoute";
+import { PortalLayout } from "./components/PortalLayout";
+import {
+  GuestRoute,
+  ProtectedRoute,
+  RoleRootRedirect,
+} from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
-import { CreateTicketPage } from "./pages/CreateTicketPage";
-import { LoginPage } from "./pages/LoginPage";
-import { TicketDetailPage } from "./pages/TicketDetailPage";
-import { TicketListPage } from "./pages/TicketListPage";
-
-const { Content } = Layout;
+import { AdminTicketDetailPage } from "./pages/admin/AdminTicketDetailPage";
+import { AdminTicketsPage } from "./pages/admin/AdminTicketsPage";
+import { AuditLogPage } from "./pages/AuditLogPage";
+import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
+import { LoginPage } from "./pages/auth/LoginPage";
+import { SignUpPage } from "./pages/auth/SignUpPage";
+import { UserCreateTicketPage } from "./pages/user/UserCreateTicketPage";
+import { UserHomePage } from "./pages/user/UserHomePage";
+import { UserProfilePage } from "./pages/user/UserProfilePage";
+import { UserTicketsPage } from "./pages/user/UserTicketsPage";
 
 export function App() {
   return (
@@ -25,46 +33,119 @@ export function App() {
       <AntdApp>
         <AuthProvider>
           <BrowserRouter>
-            <Layout style={{ minHeight: "100vh", background: "#f8fafc" }}>
-              <Navbar />
-              <Content
-                style={{
-                  width: "100%",
-                  maxWidth: 1080,
-                  margin: "0 auto",
-                  padding: "28px 20px 48px",
-                }}
-              >
-                <Routes>
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route
-                    path="/"
-                    element={
-                      <ProtectedRoute>
-                        <TicketListPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/create"
-                    element={
-                      <ProtectedRoute>
-                        <CreateTicketPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/tickets/:id"
-                    element={
-                      <ProtectedRoute>
-                        <TicketDetailPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </Content>
-            </Layout>
+            <Routes>
+              <Route path="/" element={<RoleRootRedirect />} />
+
+              <Route
+                path="/login"
+                element={
+                  <GuestRoute>
+                    <LoginPage />
+                  </GuestRoute>
+                }
+              />
+              <Route
+                path="/signup"
+                element={
+                  <GuestRoute>
+                    <SignUpPage />
+                  </GuestRoute>
+                }
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <GuestRoute>
+                    <ForgotPasswordPage />
+                  </GuestRoute>
+                }
+              />
+
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <PortalLayout>
+                      <UserProfilePage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/user/home"
+                element={
+                  <ProtectedRoute allowedRole="user">
+                    <PortalLayout>
+                      <UserHomePage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/user/create"
+                element={
+                  <ProtectedRoute allowedRole="user">
+                    <PortalLayout>
+                      <UserCreateTicketPage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/user/tickets"
+                element={
+                  <ProtectedRoute allowedRole="user">
+                    <PortalLayout>
+                      <UserTicketsPage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/user/audit-log"
+                element={
+                  <ProtectedRoute allowedRole="user">
+                    <PortalLayout>
+                      <AuditLogPage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/admin/tickets"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <PortalLayout>
+                      <AdminTicketsPage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/audit-log"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <PortalLayout>
+                      <AuditLogPage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/tickets/:id"
+                element={
+                  <ProtectedRoute allowedRole="admin">
+                    <PortalLayout>
+                      <AdminTicketDetailPage />
+                    </PortalLayout>
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
           </BrowserRouter>
         </AuthProvider>
       </AntdApp>

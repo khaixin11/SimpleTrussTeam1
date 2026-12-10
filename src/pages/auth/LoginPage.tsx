@@ -2,68 +2,60 @@ import {
   CustomerServiceOutlined,
   LockOutlined,
   MailOutlined,
-  ThunderboltOutlined,
+  SafetyCertificateOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
   App,
   Button,
   Card,
+  Checkbox,
   Divider,
   Form,
   Input,
-  Select,
   Space,
   Typography,
 } from "antd";
 import { useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { DEMO_USERS, useAuth } from "../context/AuthContext";
+import { Link, useNavigate } from "react-router-dom";
+import { getHomePathForRole, useAuth } from "../../context/AuthContext";
+import type { Role } from "../../types/ticket";
 
 interface LoginFormValues {
   email: string;
   password: string;
+  remember?: boolean;
 }
 
 export function LoginPage() {
-  const { user, login, loginDemo } = useAuth();
+  const { login, loginDemo } = useAuth();
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const location = useLocation();
-  const from =
-    (location.state as { from?: { pathname?: string } } | null)?.from
-      ?.pathname || "/";
 
-  const [selectedDemoId, setSelectedDemoId] = useState(DEMO_USERS[0].id);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (user) {
-    return <Navigate to={from} replace />;
-  }
 
   async function handleSubmit(values: LoginFormValues) {
     setSubmitting(true);
     setError(null);
     try {
-      await login(values.email, values.password);
-      message.success("Signed in successfully");
-      navigate(from, { replace: true });
+      const signedInUser = await login(values.email, values.password);
+      message.success(`Welcome back, ${signedInUser.name}`);
+      navigate(getHomePathForRole(signedInUser.role), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to sign in.");
       setSubmitting(false);
     }
   }
 
-  async function handleDemoLogin() {
+  async function handleDemoLogin(role: Role) {
     setSubmitting(true);
     setError(null);
     try {
-      const demoUser =
-        DEMO_USERS.find((item) => item.id === selectedDemoId) ?? DEMO_USERS[0];
-      await loginDemo(demoUser);
-      message.success(`Signed in as ${demoUser.name}`);
-      navigate(from, { replace: true });
+      const demoUser = await loginDemo(role);
+      message.success(`Signed in as ${demoUser.name} (${role})`);
+      navigate(getHomePathForRole(demoUser.role), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Demo login failed.");
       setSubmitting(false);
@@ -73,33 +65,34 @@ export function LoginPage() {
   return (
     <div
       style={{
-        minHeight: "calc(100vh - 140px)",
+        minHeight: "100vh",
+        background: "#f5f5f5",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        padding: 20,
       }}
     >
       <Card
         style={{
           width: "100%",
-          maxWidth: 420,
+          maxWidth: 440,
           boxShadow: "0 4px 16px rgba(15, 23, 42, 0.06)",
-          borderColor: "#e2e8f0",
         }}
-        styles={{ body: { padding: 28 } }}
+        styles={{ body: { padding: 32 } }}
       >
         <div style={{ textAlign: "center", marginBottom: 24 }}>
           <div
             style={{
-              width: 40,
-              height: 40,
+              width: 44,
+              height: 44,
               borderRadius: 10,
               background: "#2563eb",
               color: "#ffffff",
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
-              fontSize: 18,
+              fontSize: 20,
               marginBottom: 12,
             }}
           >
@@ -109,7 +102,7 @@ export function LoginPage() {
             Sign in to AI Service Desk
           </Typography.Title>
           <Typography.Text type="secondary">
-            Triage, assign, and resolve support tickets with AI assistance.
+            Submit requests or manage support operations.
           </Typography.Text>
         </div>
 
@@ -124,6 +117,7 @@ export function LoginPage() {
 
         <Form<LoginFormValues>
           layout="vertical"
+          initialValues={{ remember: true }}
           onFinish={handleSubmit}
           requiredMark={false}
         >
@@ -137,7 +131,7 @@ export function LoginPage() {
           >
             <Input
               prefix={<MailOutlined style={{ color: "#94a3b8" }} />}
-              placeholder="alice@servicedesk.ai"
+              placeholder="you@company.com"
               size="large"
               disabled={submitting}
               autoComplete="email"
@@ -161,6 +155,20 @@ export function LoginPage() {
             />
           </Form.Item>
 
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 16,
+            }}
+          >
+            <Form.Item name="remember" valuePropName="checked" noStyle>
+              <Checkbox disabled={submitting}>Remember me</Checkbox>
+            </Form.Item>
+            <Link to="/forgot-password">Forgot Password?</Link>
+          </div>
+
           <Button
             type="primary"
             htmlType="submit"
@@ -174,34 +182,35 @@ export function LoginPage() {
 
         <Divider plain>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            OR
+            QUICK DEMO ACCESS
           </Typography.Text>
         </Divider>
 
         <Space direction="vertical" size="small" style={{ width: "100%" }}>
-          <Typography.Text strong style={{ fontSize: 13 }}>
-            Quick Demo Account
-          </Typography.Text>
-          <Space.Compact style={{ width: "100%" }}>
-            <Select
-              value={selectedDemoId}
-              onChange={setSelectedDemoId}
-              disabled={submitting}
-              style={{ flex: 1 }}
-              options={DEMO_USERS.map((demoUser) => ({
-                value: demoUser.id,
-                label: `${demoUser.name} (${demoUser.role})`,
-              }))}
-            />
-            <Button
-              icon={<ThunderboltOutlined />}
-              onClick={() => void handleDemoLogin()}
-              loading={submitting}
-            >
-              Quick Demo Login
-            </Button>
-          </Space.Compact>
+          <Button
+            icon={<UserOutlined />}
+            onClick={() => void handleDemoLogin("user")}
+            loading={submitting}
+            block
+          >
+            Demo Login as User
+          </Button>
+          <Button
+            icon={<SafetyCertificateOutlined />}
+            onClick={() => void handleDemoLogin("admin")}
+            loading={submitting}
+            block
+          >
+            Demo Login as Admin
+          </Button>
         </Space>
+
+        <div style={{ textAlign: "center", marginTop: 20 }}>
+          <Typography.Text type="secondary">
+            Don&apos;t have an account?{" "}
+          </Typography.Text>
+          <Link to="/signup">Sign Up</Link>
+        </div>
       </Card>
     </div>
   );

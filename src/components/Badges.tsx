@@ -2,6 +2,7 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   RobotOutlined,
+  StopOutlined,
   SyncOutlined,
 } from "@ant-design/icons";
 import { Tag } from "antd";
@@ -16,12 +17,16 @@ const STATUS_CONFIG: Record<
     icon: <ClockCircleOutlined />,
   },
   "In Progress": {
-    color: "gold",
+    color: "orange",
     icon: <SyncOutlined />,
   },
   Completed: {
     color: "green",
     icon: <CheckCircleOutlined />,
+  },
+  Closed: {
+    color: "default",
+    icon: <StopOutlined />,
   },
 };
 
@@ -40,10 +45,7 @@ export function AiResultBadge({ aiResult }: { aiResult: string }) {
     aiResult.toLowerCase().includes("unclassified");
 
   return (
-    <Tag
-      icon={<RobotOutlined />}
-      color={isFallback ? "default" : "purple"}
-    >
+    <Tag icon={<RobotOutlined />} color={isFallback ? "default" : "purple"}>
       {aiResult}
     </Tag>
   );

@@ -1,4 +1,8 @@
-import { ArrowLeftOutlined, ReloadOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  PaperClipOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
 import {
   Alert,
   App,
@@ -10,17 +14,23 @@ import {
   Select,
   Space,
   Spin,
+  Tag,
   Typography,
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { getTicketById, getUsers, updateTicket } from "../api/ticketApi";
-import { AiResultBadge, StatusBadge } from "../components/Badges";
-import type { Ticket, TicketStatus, User } from "../types/ticket";
+import { getTicketById, getUsers, updateTicket } from "../../api/ticketApi";
+import { AiResultBadge, StatusBadge } from "../../components/Badges";
+import type { Ticket, TicketStatus, User } from "../../types/ticket";
 
-const STATUS_OPTIONS: TicketStatus[] = ["Open", "In Progress", "Completed"];
+const STATUS_OPTIONS: TicketStatus[] = [
+  "Open",
+  "In Progress",
+  "Completed",
+  "Closed",
+];
 
-export function TicketDetailPage() {
+export function AdminTicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -111,10 +121,10 @@ export function TicketDetailPage() {
       <Button
         type="link"
         icon={<ArrowLeftOutlined />}
-        onClick={() => navigate("/")}
+        onClick={() => navigate("/admin/tickets")}
         style={{ paddingLeft: 0 }}
       >
-        Back to Tickets
+        Back to Dashboard
       </Button>
 
       {loading ? (
@@ -145,7 +155,7 @@ export function TicketDetailPage() {
               type="error"
               showIcon
               closable
-              message="Update Rejected"
+              message="Status Transition Rejected"
               description={updateError}
               onClose={() => setUpdateError(null)}
             />
@@ -158,22 +168,22 @@ export function TicketDetailPage() {
                   title={ticket.title}
                   bordered
                   column={1}
-                  labelStyle={{ width: 140, fontWeight: 600 }}
+                  labelStyle={{ width: 150, fontWeight: 600 }}
                 >
                   <Descriptions.Item label="Ticket ID">
                     <Typography.Text code>{ticket.id}</Typography.Text>
                   </Descriptions.Item>
+                  <Descriptions.Item label="Category">
+                    <Tag>{ticket.category}</Tag>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Submitted By">
+                    {ticket.createdBy.name} ({ticket.createdBy.email})
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Created At">
+                    {new Date(ticket.createdAt).toLocaleString()}
+                  </Descriptions.Item>
                   <Descriptions.Item label="Status">
                     <StatusBadge status={ticket.status} />
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Assignee">
-                    {ticket.assignee ? (
-                      ticket.assignee.name
-                    ) : (
-                      <Typography.Text type="secondary" italic>
-                        Unassigned
-                      </Typography.Text>
-                    )}
                   </Descriptions.Item>
                   <Descriptions.Item label="AI Result">
                     <AiResultBadge aiResult={ticket.aiResult} />
@@ -185,13 +195,38 @@ export function TicketDetailPage() {
                       {ticket.description}
                     </Typography.Paragraph>
                   </Descriptions.Item>
+                  <Descriptions.Item label="Attachments">
+                    {ticket.attachments && ticket.attachments.length > 0 ? (
+                      <Space direction="vertical" size={4}>
+                        {ticket.attachments.map((file) => (
+                          <a
+                            key={file.name}
+                            href={file.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <Space size={6}>
+                              <PaperClipOutlined />
+                              <span>{file.name}</span>
+                            </Space>
+                          </a>
+                        ))}
+                      </Space>
+                    ) : (
+                      <Typography.Text type="secondary">None</Typography.Text>
+                    )}
+                  </Descriptions.Item>
                 </Descriptions>
               </Card>
             </Col>
 
             <Col xs={24} lg={8}>
               <Card title="Ticket Controls">
-                <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+                <Space
+                  direction="vertical"
+                  size="middle"
+                  style={{ width: "100%" }}
+                >
                   <div>
                     <Typography.Text
                       strong
@@ -227,7 +262,7 @@ export function TicketDetailPage() {
                         { value: "", label: "Unassigned" },
                         ...users.map((user) => ({
                           value: user.id,
-                          label: user.name,
+                          label: `${user.name} (${user.role})`,
                         })),
                       ]}
                     />

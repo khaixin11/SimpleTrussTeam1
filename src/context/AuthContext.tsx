@@ -4,20 +4,30 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { User } from "../types/ticket";
+import { MOCK_USERS } from "../api/ticketApi";
+import type { Role, User } from "../types/ticket";
 
-const STORAGE_KEY = "ai_service_desk_user";
+const SESSION_KEY = "ai_service_desk_user";
+const ACCOUNTS_KEY = "ai_service_desk_accounts";
 
-export const DEMO_USERS: User[] = [
-  { id: "u-1", name: "Alice Chen", email: "alice@servicedesk.ai", role: "Support Lead" },
-  { id: "u-2", name: "Marcus Vance", email: "marcus@servicedesk.ai", role: "Systems Engineer" },
-  { id: "u-3", name: "Priya Nair", email: "priya@servicedesk.ai", role: "IT Specialist" },
-];
+interface SignUpInput {
+  name: string;
+  email: string;
+  password: string;
+}
+
+interface UpdateProfileInput {
+  name: string;
+  email: string;
+  department?: string;
+}
 
 interface AuthContextValue {
   user: User | null;
-  login: (email: string, password: string) => Promise<void>;
-  loginDemo: (demoUser?: User) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
+  loginDemo: (role: Role) => Promise<User>;
+  signup: (input: SignUpInput) => Promise<User>;
+  updateProfile: (input: UpdateProfileInput) => Promise<User>;
   logout: () => void;
 }
 
@@ -25,19 +35,35 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function readStoredUser(): User | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as User;
-    return parsed && typeof parsed.id === "string" && typeof parsed.name === "string"
-      ? parsed
-      : null;
+    if (
+      parsed &&
+      typeof parsed.id === "string" &&
+      typeof parsed.name === "string" &&
+      (parsed.role === "user" || parsed.role === "admin")
+    ) {
+      return parsed;
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
+function readAccounts(): User[] {
+  try {
+    const raw = localStorage.getItem(ACCOUNTS_KEY);
+    const custom = raw ? (JSON.parse(raw) as User[]) : [];
+    return [...MOCK_USERS, ...custom];
+  } catch {
+    return [...MOCK_USERS];
+  }
+}
+
 function formatNameFromEmail(email: string): string {
-  const localPart = email.split("@")[0] || "Agent";
+  const localPart = email.split("@")[0] || "User";
   return localPart
     .split(/[._-]+/)
     .filter(Boolean)
@@ -45,48 +71,118 @@ function formatNameFromEmail(email: string): string {
     .join(" ");
 }
 
+export function getHomePathForRole(role: Role): string {
+  return role === "admin" ? "/admin/tickets" : "/user/home";
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => readStoredUser());
 
-  function persistUser(nextUser: User) {
+  function persistSession(nextUser: User) {
     setUser(nextUser);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextUser));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
   }
 
-  async function login(email: string, password: string): Promise<void> {
+  async function login(email: string, password: string): Promise<User> {
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password.trim()) {
       throw new Error("Please enter both email and password.");
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 240));
 
-    const matched = DEMO_USERS.find(
-      (u) => u.email?.toLowerCase() === trimmedEmail.toLowerCase()
+    if (trimmedEmail.toLowerCase() === "admin@simpletruss.com") {
+      if (password !== "admin123") {
+        throw new Error("Invalid admin password.");
+      }
+      const adminUser =
+        MOCK_USERS.find((u) => u.email === "admin@simpletruss.com") ??
+        MOCK_USERS[2];
+      persistSession(adminUser);
+      return adminUser;
+    }
+
+    const accounts = readAccounts().filter((acc) => acc.role === "user");
+    const matched = accounts.find(
+      (acc) => acc.email.toLowerCase() === trimmedEmail.toLowerCase()
     );
 
     const authenticatedUser: User = matched ?? {
       id: `u-${Date.now()}`,
       name: formatNameFromEmail(trimmedEmail),
       email: trimmedEmail,
-      role: "Service Desk Agent",
+      role: "user",
+      department: "General",
     };
 
-    persistUser(authenticatedUser);
+    persistSession(authenticatedUser);
+    return authenticatedUser;
   }
 
-  async function loginDemo(demoUser: User = DEMO_USERS[0]): Promise<void> {
+  async function loginDemo(role: Role): Promise<User> {
     await new Promise((resolve) => setTimeout(resolve, 180));
-    persistUser(demoUser);
+    const demoUser =
+      MOCK_USERS.find((u) => u.role === role) ?? MOCK_USERS[0];
+    persistSession(demoUser);
+    return demoUser;
+  }
+
+  async function signup(input: SignUpInput): Promise<User> {
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    const accounts = readAccounts();
+    const exists = accounts.some(
+      (acc) => acc.email.toLowerCase() === input.email.trim().toLowerCase()
+    );
+    if (exists) {
+      throw new Error("An account with this email already exists.");
+    }
+
+    const newUser: User = {
+      id: `u-${Date.now()}`,
+      name: input.name.trim(),
+      email: input.email.trim(),
+      role: "user",
+      department: "General",
+    };
+
+    try {
+      const raw = localStorage.getItem(ACCOUNTS_KEY);
+      const custom = raw ? (JSON.parse(raw) as User[]) : [];
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...custom, newUser]));
+    } catch {
+      // Ignore storage errors for custom account list
+    }
+
+    persistSession(newUser);
+    return newUser;
+  }
+
+  async function updateProfile(input: UpdateProfileInput): Promise<User> {
+    if (!user) {
+      throw new Error("Not authenticated.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const updated: User = {
+      ...user,
+      name: input.name.trim(),
+      email: input.email.trim(),
+      department: input.department?.trim() || undefined,
+    };
+
+    persistSession(updated);
+    return updated;
   }
 
   function logout() {
     setUser(null);
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SESSION_KEY);
   }
 
   return (
-    <AuthContext.Provider value={{ user, login, loginDemo, logout }}>
+    <AuthContext.Provider
+      value={{ user, login, loginDemo, signup, updateProfile, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );
