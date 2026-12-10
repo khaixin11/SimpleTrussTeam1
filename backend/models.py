@@ -79,3 +79,43 @@ class Ticket:
             "aiResult": self.ai_result,
             "createdAt": self.created_at,
         }
+
+
+class AuditLog:
+    # One recorded event on a ticket (created, AI triaged, assigned, status changed, closed, or deleted)
+    def __init__(
+        self,
+        id,
+        ticket_id,
+        ticket_title,
+        action,
+        actor_name,
+        actor_role,
+        details,
+        ticket_owner_id=None,
+        actor_id=None,
+        timestamp=None,
+    ):
+        self.id = id  # None until the repository saves it
+        self.ticket_id = str(ticket_id)
+        self.ticket_title = ticket_title
+        self.ticket_owner_id = str(ticket_owner_id) if ticket_owner_id is not None else None
+        self.action = action
+        self.actor_id = str(actor_id) if actor_id is not None else None
+        self.actor_name = actor_name
+        self.actor_role = "admin" if str(actor_role).lower() == "admin" else "user"
+        self.details = details
+        self.timestamp = timestamp or datetime.now(timezone.utc).isoformat()
+
+    # Turn the audit log entry into a plain dict for JSON (camelCase keys for the frontend)
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "ticketId": self.ticket_id,
+            "ticketTitle": self.ticket_title,
+            "action": self.action,
+            "actorName": self.actor_name,
+            "actorRole": self.actor_role,
+            "details": self.details,
+            "timestamp": self.timestamp,
+        }

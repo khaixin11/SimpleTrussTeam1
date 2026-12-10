@@ -344,10 +344,8 @@ function appendMockAuditLog(
 
 export function mapBackendAuditLog(raw: unknown): AuditLogEntry {
   const data = (raw ?? {}) as Record<string, unknown>;
-  const actorRole: Role =
-    data.actorRole === "admin" || data.actor_role === "admin"
-      ? "admin"
-      : "user";
+  const rawRole = String(data.actorRole ?? data.actor_role ?? "").toLowerCase();
+  const actorRole: Role = rawRole === "admin" ? "admin" : "user";
 
   return {
     id: String(data.id ?? data.log_id ?? ""),
@@ -492,7 +490,22 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
 export async function deleteTicket(id: string): Promise<void> {
   if (USE_MOCK) {
     await delay(200);
+    const target = mockTickets.find((item) => item.id === id);
     mockTickets = mockTickets.filter((item) => item.id !== id);
+    if (target) {
+      const actor = readCurrentMockUser();
+      appendMockAuditLog({
+        ticketId: target.id,
+        ticketTitle: target.title,
+        action: "DELETED",
+        actorName: actor.name,
+        actorRole: actor.role,
+        details:
+          actor.role === "admin"
+            ? "Ticket deleted by admin"
+            : "Ticket deleted by requester",
+      });
+    }
     return;
   }
   const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {

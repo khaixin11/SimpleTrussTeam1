@@ -1,7 +1,7 @@
 import json
 import os
 import sqlite3
-from models import Ticket, User
+from models import AuditLog, Ticket, User
 
 # The database is one file next to this code (the repo's .gitignore already skips db.sqlite3)
 DEFAULT_DB = os.path.join(os.path.dirname(__file__), "db.sqlite3")
@@ -49,6 +49,20 @@ class TicketRepository:
             size INTEGER NOT NULL,
             data BLOB NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now')))""")
+        # Audit log of ticket activity; kept even if a ticket is deleted so history is never lost
+        self.execute("""CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ticket_id TEXT NOT NULL,
+            ticket_title TEXT NOT NULL,
+            ticket_owner_id INTEGER REFERENCES users(id),
+            action TEXT NOT NULL CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED')),
+            actor_id INTEGER REFERENCES users(id),
+            actor_name TEXT NOT NULL,
+            actor_role TEXT NOT NULL CHECK (actor_role IN ('admin', 'user')),
+            details TEXT NOT NULL,
+            created_at TEXT NOT NULL)""")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_owner_idx ON audit_logs (ticket_owner_id)")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_actor_idx ON audit_logs (actor_id)")
 
     # Open a connection with foreign keys on (SQLite ignores them unless this is set every time)
     def connect(self):
@@ -89,6 +103,21 @@ class TicketRepository:
         ticket.status = row["status"]
         ticket.created_at = row["created_at"]
         return ticket
+
+    # Turn an audit_logs row into an AuditLog object
+    def row_to_audit_log(self, row):
+        return AuditLog(
+            id=str(row["id"]),
+            ticket_id=row["ticket_id"],
+            ticket_title=row["ticket_title"],
+            action=row["action"],
+            actor_name=row["actor_name"],
+            actor_role=row["actor_role"],
+            details=row["details"],
+            ticket_owner_id=row["ticket_owner_id"],
+            actor_id=row["actor_id"],
+            timestamp=row["created_at"],
+        )
 
     # Return every user
     def get_all_users(self):
@@ -208,3 +237,39 @@ class TicketRepository:
     def get_user_by_token(self, token):
         rows = self.query("SELECT user_id FROM sessions WHERE token = ? AND expires_at > datetime('now')", (token,))
         return self.get_user(rows[0]["user_id"]) if rows else None
+
+    # Store one audit log entry and give it its id
+    def save_audit_log(self, entry):
+        new_id = self.execute(
+            """INSERT INTO audit_logs
+                (ticket_id, ticket_title, ticket_owner_id, action, actor_id, actor_name, actor_role, details, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                entry.ticket_id,
+                entry.ticket_title,
+                entry.ticket_owner_id,
+                entry.action,
+                entry.actor_id,
+                entry.actor_name,
+                entry.actor_role,
+                entry.details,
+                entry.timestamp,
+            ),
+        )
+        entry.id = str(new_id)
+        return entry
+
+    # Number of audit log entries stored (used once to backfill pre-existing tickets)
+    def count_audit_logs(self):
+        return self.query("SELECT COUNT(*) AS count FROM audit_logs")[0]["count"]
+
+    # Return audit logs newest first: all entries for an Admin (user_id=None), or only entries for this Client's tickets/actions
+    def get_audit_logs(self, user_id=None):
+        if user_id is None:
+            rows = self.query("SELECT * FROM audit_logs ORDER BY id DESC")
+        else:
+            rows = self.query(
+                "SELECT * FROM audit_logs WHERE ticket_owner_id = ? OR actor_id = ? ORDER BY id DESC",
+                (user_id, user_id),
+            )
+        return [self.row_to_audit_log(row) for row in rows]

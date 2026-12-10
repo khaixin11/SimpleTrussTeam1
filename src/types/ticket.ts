@@ -51,7 +51,8 @@ export type AuditAction =
   | "STATUS_CHANGED"
   | "ASSIGNED"
   | "CLOSED"
-  | "AI_TRIAGED";
+  | "AI_TRIAGED"
+  | "DELETED";
 
 export interface AuditLogEntry {
   id: string;

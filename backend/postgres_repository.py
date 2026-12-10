@@ -2,7 +2,7 @@ from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
-from models import Ticket, User
+from models import AuditLog, Ticket, User
 
 # A ticket joined with its assignee (u) and the person who opened it (c), so one query returns everything
 TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_email, u.password_hash AS u_hash,
@@ -67,6 +67,20 @@ class PostgresRepository:
             size INTEGER NOT NULL,
             data BYTEA NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        # Audit log of ticket activity; kept even if a ticket is deleted so history is never lost
+        self.execute("""CREATE TABLE IF NOT EXISTS audit_logs (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ticket_id TEXT NOT NULL,
+            ticket_title TEXT NOT NULL,
+            ticket_owner_id BIGINT REFERENCES users(id),
+            action TEXT NOT NULL CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED')),
+            actor_id BIGINT REFERENCES users(id),
+            actor_name TEXT NOT NULL,
+            actor_role TEXT NOT NULL CHECK (actor_role IN ('admin', 'user')),
+            details TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_owner_idx ON audit_logs (ticket_owner_id)")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_actor_idx ON audit_logs (actor_id)")
 
     # Close the connections (used by the tests)
     def close(self):
@@ -109,6 +123,21 @@ class PostgresRepository:
         ticket.status = row["status"]
         ticket.created_at = row["created_at"].isoformat()
         return ticket
+
+    # Turn an audit_logs row into an AuditLog object
+    def row_to_audit_log(self, row):
+        return AuditLog(
+            id=str(row["id"]),
+            ticket_id=row["ticket_id"],
+            ticket_title=row["ticket_title"],
+            action=row["action"],
+            actor_name=row["actor_name"],
+            actor_role=row["actor_role"],
+            details=row["details"],
+            ticket_owner_id=row["ticket_owner_id"],
+            actor_id=row["actor_id"],
+            timestamp=row["created_at"].isoformat(),
+        )
 
     # Return every user
     def get_all_users(self):
@@ -239,3 +268,43 @@ class PostgresRepository:
             (token,),
         )
         return self.row_to_user(rows[0]) if rows else None
+
+    # Store one audit log entry and give it its id
+    def save_audit_log(self, entry):
+        owner_id = entry.ticket_owner_id if self.valid_id(entry.ticket_owner_id) else None
+        actor_id = entry.actor_id if self.valid_id(entry.actor_id) else None
+        new_id = self.insert(
+            """INSERT INTO audit_logs
+                (ticket_id, ticket_title, ticket_owner_id, action, actor_id, actor_name, actor_role, details, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (
+                entry.ticket_id,
+                entry.ticket_title,
+                owner_id,
+                entry.action,
+                actor_id,
+                entry.actor_name,
+                entry.actor_role,
+                entry.details,
+                entry.timestamp,
+            ),
+        )
+        entry.id = str(new_id)
+        return entry
+
+    # Number of audit log entries stored (used once to backfill pre-existing tickets)
+    def count_audit_logs(self):
+        return self.query("SELECT COUNT(*) AS count FROM audit_logs")[0]["count"]
+
+    # Return audit logs newest first: all entries for an Admin (user_id=None), or only entries for this Client's tickets/actions
+    def get_audit_logs(self, user_id=None):
+        if user_id is None:
+            rows = self.query("SELECT * FROM audit_logs ORDER BY id DESC")
+        else:
+            if not self.valid_id(user_id):
+                return []
+            rows = self.query(
+                "SELECT * FROM audit_logs WHERE ticket_owner_id = %s OR actor_id = %s ORDER BY id DESC",
+                (user_id, user_id),
+            )
+        return [self.row_to_audit_log(row) for row in rows]

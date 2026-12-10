@@ -1,7 +1,7 @@
 from typing import List, Optional
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from views import RoleUpdateRequest, Status, TicketCreateRequest, TicketUpdateRequest, TicketView, UserView
+from views import AuditAction, AuditLogView, RoleUpdateRequest, Status, TicketCreateRequest, TicketUpdateRequest, TicketView, UserView
 
 
 class TicketController:
@@ -19,6 +19,7 @@ class TicketController:
         self.router.add_api_route("/tickets/{ticket_id}", self.get_ticket, methods=["GET"], response_model=TicketView, dependencies=needs_login)
         self.router.add_api_route("/tickets/{ticket_id}", self.update_ticket, methods=["PATCH"], response_model=TicketView, dependencies=needs_login)
         self.router.add_api_route("/tickets/{ticket_id}", self.delete_ticket, methods=["DELETE"], status_code=204, dependencies=needs_login)
+        self.router.add_api_route("/audit-logs", self.list_audit_logs, methods=["GET"], response_model=List[AuditLogView], dependencies=needs_login)
         # No login needed here: the signed link (made only for tickets you may see) is the permission
         self.router.add_api_route("/attachments/{attachment_id}/download", self.download_attachment, methods=["GET"])
 
@@ -40,6 +41,10 @@ class TicketController:
             raise HTTPException(status_code=400, detail=str(error))
         except KeyError as error:
             raise HTTPException(status_code=404, detail=error.args[0])
+
+    # GET /audit-logs?action=CREATED (an Admin sees all system activity; a Client sees only activity for their own account/tickets)
+    def list_audit_logs(self, request: Request, action: Optional[AuditAction] = None):
+        return [entry.to_dict() for entry in self.service.list_audit_logs(request.state.user, action)]
 
     # GET /tickets?status=Open (an Admin gets every ticket, a Client only their own)
     def list_tickets(self, request: Request, status: Optional[Status] = None):

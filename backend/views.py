@@ -7,6 +7,9 @@ Status = Literal["Open", "In Progress", "Completed", "Closed"]
 # The two roles: Admin = system super admin, Client = normal user
 Role = Literal["Admin", "Client"]
 
+# Actions recorded in the audit log
+AuditAction = Literal["CREATED", "STATUS_CHANGED", "ASSIGNED", "CLOSED", "AI_TRIAGED", "DELETED"]
+
 
 # A file sent along with a new ticket. The bytes travel as base64 text inside the JSON.
 # The 7,000,000 character limit stops oversized uploads early; the exact 5 MB check happens in TicketService.
@@ -113,3 +116,15 @@ class TicketView(BaseModel):
     attachments: List[AttachmentView] = []
     aiResult: Optional[AIResultView] = None
     createdAt: str
+
+
+# JSON shape of an audit log entry
+class AuditLogView(BaseModel):
+    id: str
+    ticketId: str
+    ticketTitle: str
+    action: AuditAction
+    actorName: str
+    actorRole: Literal["admin", "user"]
+    details: str
+    timestamp: str

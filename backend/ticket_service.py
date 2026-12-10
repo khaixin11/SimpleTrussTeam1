@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 import time
-from models import Ticket
+from models import AuditLog, Ticket
 
 MAX_FILE_BYTES = 5 * 1024 * 1024  # biggest file allowed on a ticket
 LINK_LIFETIME = 3600  # a download link works for one hour
@@ -15,6 +15,95 @@ class TicketService:
     def __init__(self, repo, ai_service):
         self.repo = repo
         self.ai = ai_service
+        self.backfill_audit_logs_if_empty()
+
+    # Format the AI result dict into the same one-line label shown in the UI
+    def format_ai_label(self, ai_result):
+        if not isinstance(ai_result, dict):
+            return "Unclassified (AI unavailable)"
+        category = str(ai_result.get("category") or "Unclassified")
+        return f"{category} (AI unavailable)" if ai_result.get("fallbackUsed") else category
+
+    # Save one audit entry tied to a ticket and its owner (so each Client only ever sees their own tickets' history)
+    def record_audit(self, ticket, action, actor_name, actor_role, details, actor_id=None, timestamp=None):
+        entry = AuditLog(
+            id=None,
+            ticket_id=ticket.id,
+            ticket_title=ticket.title,
+            action=action,
+            actor_name=actor_name,
+            actor_role=actor_role,
+            details=details,
+            ticket_owner_id=ticket.created_by,
+            actor_id=actor_id,
+            timestamp=timestamp,
+        )
+        return self.repo.save_audit_log(entry)
+
+    # One-time backfill so tickets created before audit_logs existed still appear in the audit log
+    def backfill_audit_logs_if_empty(self):
+        if self.repo.count_audit_logs() > 0:
+            return
+        existing_tickets = list(reversed(self.repo.get_all_tickets()))
+        for ticket in existing_tickets:
+            creator_name = ticket.creator.name if ticket.creator else "Unknown User"
+            creator_role = "admin" if (ticket.creator and ticket.creator.is_admin()) else "user"
+            self.record_audit(
+                ticket,
+                "CREATED",
+                creator_name,
+                creator_role,
+                f"Ticket created under {ticket.category}",
+                actor_id=ticket.created_by,
+                timestamp=ticket.created_at,
+            )
+            if ticket.ai_result:
+                self.record_audit(
+                    ticket,
+                    "AI_TRIAGED",
+                    "AI Triage Engine",
+                    "admin",
+                    f'Classified as "{self.format_ai_label(ticket.ai_result)}"',
+                    actor_id=None,
+                    timestamp=ticket.created_at,
+                )
+            if ticket.assignee:
+                self.record_audit(
+                    ticket,
+                    "ASSIGNED",
+                    "System",
+                    "admin",
+                    f"Assigned to {ticket.assignee.name}",
+                    actor_id=None,
+                    timestamp=ticket.created_at,
+                )
+            if ticket.status == "Closed":
+                self.record_audit(
+                    ticket,
+                    "CLOSED",
+                    creator_name,
+                    creator_role,
+                    "Ticket closed",
+                    actor_id=ticket.created_by,
+                    timestamp=ticket.created_at,
+                )
+            elif ticket.status != "Open":
+                self.record_audit(
+                    ticket,
+                    "STATUS_CHANGED",
+                    "System",
+                    "admin",
+                    f"Status updated to {ticket.status}",
+                    actor_id=None,
+                    timestamp=ticket.created_at,
+                )
+
+    # Audit logs this user may see: an Admin sees all system activity, a Client only activity for their own account/tickets
+    def list_audit_logs(self, user, action=None):
+        logs = self.repo.get_audit_logs(None if user.is_admin() else user.id)
+        if action:
+            logs = [entry for entry in logs if entry.action == action]
+        return logs
 
     # All users (for the assignee dropdown)
     def list_users(self):
@@ -56,6 +145,32 @@ class TicketService:
             name = self.clean_filename(data.attachment.filename)
             file_id = self.repo.save_attachment(ticket.id, name, data.attachment.contentType, file_bytes)
             ticket.attachments = [{"id": str(file_id), "name": name, "type": data.attachment.contentType, "size": len(file_bytes)}]
+        actor_role = "admin" if user.is_admin() else "user"
+        self.record_audit(
+            ticket,
+            "CREATED",
+            user.name,
+            actor_role,
+            f"Ticket created under {ticket.category}",
+            actor_id=user.id,
+        )
+        self.record_audit(
+            ticket,
+            "AI_TRIAGED",
+            "AI Triage Engine",
+            "admin",
+            f'Classified as "{self.format_ai_label(ticket.ai_result)}"',
+            actor_id=None,
+        )
+        if ticket.assignee is not None:
+            self.record_audit(
+                ticket,
+                "ASSIGNED",
+                user.name,
+                actor_role,
+                f"Assigned to {ticket.assignee.name}",
+                actor_id=user.id,
+            )
         return self.add_links([ticket])[0]
 
     # Change status and/or assignee ("" unassigns). An Admin can change any ticket; a Client can only close their own.
@@ -64,12 +179,33 @@ class TicketService:
         ticket = self.get_ticket(ticket_id, user)  # a Client gets "not found" for other people's tickets
         if not user.is_admin() and not (data.status == "Closed" and data.assigneeId is None):
             raise PermissionError("Only an Admin can change a ticket (you can close your own tickets)")
+        old_status = ticket.status
+        old_assignee_id = ticket.assignee.id if ticket.assignee else ""
         assignee = self.find_user(data.assigneeId)
         if data.status is not None:
             ticket.change_status(data.status)  # may raise ValueError, before we touch the assignee
         if data.assigneeId is not None:
             ticket.assignee = assignee
         self.repo.save_ticket(ticket)
+        actor_role = "admin" if user.is_admin() else "user"
+        if data.status is not None and ticket.status != old_status:
+            if ticket.status == "Closed":
+                details = "Ticket closed by requester" if not user.is_admin() else f"Status changed from {old_status} to Closed"
+                self.record_audit(ticket, "CLOSED", user.name, actor_role, details, actor_id=user.id)
+            else:
+                self.record_audit(
+                    ticket,
+                    "STATUS_CHANGED",
+                    user.name,
+                    actor_role,
+                    f"Status changed from {old_status} to {ticket.status}",
+                    actor_id=user.id,
+                )
+        if data.assigneeId is not None:
+            new_assignee_id = ticket.assignee.id if ticket.assignee else ""
+            if new_assignee_id != old_assignee_id:
+                details = f"Assigned to {ticket.assignee.name}" if ticket.assignee else "Ticket unassigned"
+                self.record_audit(ticket, "ASSIGNED", user.name, actor_role, details, actor_id=user.id)
         return ticket
 
     # Delete a ticket and its files. An Admin can delete any ticket; a Client only their own, and only while it is still Open.
@@ -79,6 +215,9 @@ class TicketService:
         if not user.is_admin() and ticket.status != "Open":
             raise PermissionError("You can only delete your own tickets while they are still Open")
         self.repo.delete_ticket(ticket.id)
+        actor_role = "admin" if user.is_admin() else "user"
+        details = "Ticket deleted by admin" if user.is_admin() else "Ticket deleted by requester"
+        self.record_audit(ticket, "DELETED", user.name, actor_role, details, actor_id=user.id)
 
     # Admin only: make someone an Admin or a Client. PermissionError for a Client, KeyError if the user is unknown,
     # ValueError if an Admin tries to change their own role (so the system can never lose its last Admin).
