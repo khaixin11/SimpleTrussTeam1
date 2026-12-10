@@ -1,5 +1,19 @@
+import { ArrowLeftOutlined, ReloadOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Typography,
+} from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { getTicketById, getUsers, updateTicket } from "../api/ticketApi";
 import { AiResultBadge, StatusBadge } from "../components/Badges";
 import type { Ticket, TicketStatus, User } from "../types/ticket";
@@ -8,6 +22,9 @@ const STATUS_OPTIONS: TicketStatus[] = ["Open", "In Progress", "Completed"];
 
 export function TicketDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { message } = App.useApp();
+
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,10 +68,12 @@ export function TicketDetailPage() {
     try {
       const updated = await updateTicket(ticket.id, { status: nextStatus });
       setTicket(updated);
+      message.success(`Status updated to ${updated.status}`);
     } catch (err) {
-      setUpdateError(
-        err instanceof Error ? err.message : "Failed to update status."
-      );
+      const errMsg =
+        err instanceof Error ? err.message : "Failed to update status.";
+      setUpdateError(errMsg);
+      message.error(errMsg);
     } finally {
       setSaving(false);
     }
@@ -72,112 +91,159 @@ export function TicketDetailPage() {
         assigneeId: nextAssigneeId,
       });
       setTicket(updated);
-    } catch (err) {
-      setUpdateError(
-        err instanceof Error ? err.message : "Failed to update assignee."
+      message.success(
+        updated.assignee
+          ? `Assigned to ${updated.assignee.name}`
+          : "Ticket unassigned"
       );
+    } catch (err) {
+      const errMsg =
+        err instanceof Error ? err.message : "Failed to update assignee.";
+      setUpdateError(errMsg);
+      message.error(errMsg);
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <section>
-      <Link to="/" className="back-link">
-        &larr; Back to Tickets
-      </Link>
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Button
+        type="link"
+        icon={<ArrowLeftOutlined />}
+        onClick={() => navigate("/")}
+        style={{ paddingLeft: 0 }}
+      >
+        Back to Tickets
+      </Button>
 
       {loading ? (
-        <div className="card state-box">
-          <p>Loading ticket details...</p>
-        </div>
+        <Card>
+          <div style={{ padding: "48px 0", textAlign: "center" }}>
+            <Spin tip="Loading ticket details..." size="large" />
+          </div>
+        </Card>
       ) : loadError ? (
-        <div className="alert alert-error" role="alert">
-          <span>{loadError}</span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void loadData()}
-          >
-            Retry
-          </button>
-        </div>
+        <Alert
+          type="error"
+          showIcon
+          message={loadError}
+          action={
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              onClick={() => void loadData()}
+            >
+              Retry
+            </Button>
+          }
+        />
       ) : ticket ? (
         <>
           {updateError && (
-            <div className="alert alert-error" role="alert">
-              <span>{updateError}</span>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setUpdateError(null)}
-              >
-                Dismiss
-              </button>
-            </div>
+            <Alert
+              type="error"
+              showIcon
+              closable
+              message="Update Rejected"
+              description={updateError}
+              onClose={() => setUpdateError(null)}
+            />
           )}
 
-          <div className="detail-grid">
-            <div className="card detail-card">
-              <div className="detail-meta-row">
-                <span className="ticket-id-sub">{ticket.id}</span>
-                <StatusBadge status={ticket.status} />
-                <AiResultBadge aiResult={ticket.aiResult} />
-              </div>
-
-              <h1 className="detail-title">{ticket.title}</h1>
-              <p className="detail-description">{ticket.description}</p>
-            </div>
-
-            <aside className="card detail-card">
-              <h2 className="sidebar-title">Ticket Controls</h2>
-
-              <div className="form-group">
-                <label htmlFor="detail-status" className="form-label">
-                  Status
-                </label>
-                <select
-                  id="detail-status"
-                  className="form-control"
-                  value={ticket.status}
-                  onChange={(e) =>
-                    void handleStatusChange(e.target.value as TicketStatus)
-                  }
-                  disabled={saving}
+          <Row gutter={[20, 20]}>
+            <Col xs={24} lg={16}>
+              <Card>
+                <Descriptions
+                  title={ticket.title}
+                  bordered
+                  column={1}
+                  labelStyle={{ width: 140, fontWeight: 600 }}
                 >
-                  {STATUS_OPTIONS.map((statusOption) => (
-                    <option key={statusOption} value={statusOption}>
-                      {statusOption}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <Descriptions.Item label="Ticket ID">
+                    <Typography.Text code>{ticket.id}</Typography.Text>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Status">
+                    <StatusBadge status={ticket.status} />
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Assignee">
+                    {ticket.assignee ? (
+                      ticket.assignee.name
+                    ) : (
+                      <Typography.Text type="secondary" italic>
+                        Unassigned
+                      </Typography.Text>
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="AI Result">
+                    <AiResultBadge aiResult={ticket.aiResult} />
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Description">
+                    <Typography.Paragraph
+                      style={{ margin: 0, whiteSpace: "pre-wrap" }}
+                    >
+                      {ticket.description}
+                    </Typography.Paragraph>
+                  </Descriptions.Item>
+                </Descriptions>
+              </Card>
+            </Col>
 
-              <div className="form-group">
-                <label htmlFor="detail-assignee" className="form-label">
-                  Assignee
-                </label>
-                <select
-                  id="detail-assignee"
-                  className="form-control"
-                  value={ticket.assignee?.id ?? ""}
-                  onChange={(e) => void handleAssigneeChange(e.target.value)}
-                  disabled={saving}
-                >
-                  <option value="">Unassigned</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <Col xs={24} lg={8}>
+              <Card title="Ticket Controls">
+                <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+                  <div>
+                    <Typography.Text
+                      strong
+                      style={{ display: "block", marginBottom: 6 }}
+                    >
+                      Status
+                    </Typography.Text>
+                    <Select
+                      value={ticket.status}
+                      onChange={(value) => void handleStatusChange(value)}
+                      disabled={saving}
+                      style={{ width: "100%" }}
+                      options={STATUS_OPTIONS.map((statusOption) => ({
+                        value: statusOption,
+                        label: statusOption,
+                      }))}
+                    />
+                  </div>
 
-              {saving && <p className="saving-hint">Saving changes...</p>}
-            </aside>
-          </div>
+                  <div>
+                    <Typography.Text
+                      strong
+                      style={{ display: "block", marginBottom: 6 }}
+                    >
+                      Assignee
+                    </Typography.Text>
+                    <Select
+                      value={ticket.assignee?.id ?? ""}
+                      onChange={(value) => void handleAssigneeChange(value)}
+                      disabled={saving}
+                      style={{ width: "100%" }}
+                      options={[
+                        { value: "", label: "Unassigned" },
+                        ...users.map((user) => ({
+                          value: user.id,
+                          label: user.name,
+                        })),
+                      ]}
+                    />
+                  </div>
+
+                  {saving && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Saving changes...
+                    </Typography.Text>
+                  )}
+                </Space>
+              </Card>
+            </Col>
+          </Row>
         </>
       ) : null}
-    </section>
+    </Space>
   );
 }

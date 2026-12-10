@@ -1,13 +1,37 @@
+import {
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  RobotOutlined,
+  SyncOutlined,
+} from "@ant-design/icons";
+import { Tag } from "antd";
 import type { TicketStatus } from "../types/ticket";
 
-export function StatusBadge({ status }: { status: TicketStatus }) {
-  const classMap: Record<TicketStatus, string> = {
-    Open: "badge badge-open",
-    "In Progress": "badge badge-in-progress",
-    Completed: "badge badge-completed",
-  };
+const STATUS_CONFIG: Record<
+  TicketStatus,
+  { color: string; icon: JSX.Element }
+> = {
+  Open: {
+    color: "blue",
+    icon: <ClockCircleOutlined />,
+  },
+  "In Progress": {
+    color: "gold",
+    icon: <SyncOutlined />,
+  },
+  Completed: {
+    color: "green",
+    icon: <CheckCircleOutlined />,
+  },
+};
 
-  return <span className={classMap[status]}>{status}</span>;
+export function StatusBadge({ status }: { status: TicketStatus }) {
+  const config = STATUS_CONFIG[status];
+  return (
+    <Tag color={config.color} icon={config.icon}>
+      {status}
+    </Tag>
+  );
 }
 
 export function AiResultBadge({ aiResult }: { aiResult: string }) {
@@ -16,8 +40,11 @@ export function AiResultBadge({ aiResult }: { aiResult: string }) {
     aiResult.toLowerCase().includes("unclassified");
 
   return (
-    <span className={isFallback ? "badge badge-ai-fallback" : "badge badge-ai"}>
+    <Tag
+      icon={<RobotOutlined />}
+      color={isFallback ? "default" : "purple"}
+    >
       {aiResult}
-    </span>
+    </Tag>
   );
 }

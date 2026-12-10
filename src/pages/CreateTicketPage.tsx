@@ -1,13 +1,19 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeftOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Card, Form, Input, Select, Space, Typography } from "antd";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { createTicket, getUsers } from "../api/ticketApi";
 import type { User } from "../types/ticket";
 
+interface CreateTicketFormValues {
+  title: string;
+  description: string;
+  assigneeId?: string;
+}
+
 export function CreateTicketPage() {
   const navigate = useNavigate();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [assigneeId, setAssigneeId] = useState("");
+  const { message } = App.useApp();
   const [users, setUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -22,7 +28,7 @@ export function CreateTicketPage() {
           setUsers(data);
         }
       } catch {
-        // Assignee is optional; keep form usable even if user list fails
+        // Assignee is optional; keep form usable if user list fails
       } finally {
         if (!cancelled) {
           setUsersLoading(false);
@@ -35,22 +41,16 @@ export function CreateTicketPage() {
     };
   }, []);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      setError("Title and description are required.");
-      return;
-    }
-
+  async function handleSubmit(values: CreateTicketFormValues) {
     setSubmitting(true);
     setError(null);
-
     try {
       await createTicket({
-        title: title.trim(),
-        description: description.trim(),
-        assigneeId: assigneeId || undefined,
+        title: values.title.trim(),
+        description: values.description.trim(),
+        assigneeId: values.assigneeId || undefined,
       });
+      message.success("Ticket created");
       navigate("/");
     } catch (err) {
       setError(
@@ -61,95 +61,94 @@ export function CreateTicketPage() {
   }
 
   return (
-    <section>
-      <Link to="/" className="back-link">
-        &larr; Back to Tickets
-      </Link>
-
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Create Ticket</h1>
-          <p className="page-subtitle">
-            Submit a new issue for automatic AI triage and assignment.
-          </p>
-        </div>
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <div>
+        <Button
+          type="link"
+          icon={<ArrowLeftOutlined />}
+          onClick={() => navigate("/")}
+          style={{ paddingLeft: 0 }}
+        >
+          Back to Tickets
+        </Button>
+        <Typography.Title level={3} style={{ margin: "4px 0 0" }}>
+          Create Ticket
+        </Typography.Title>
+        <Typography.Text type="secondary">
+          Submit a new issue for automatic AI triage and assignment.
+        </Typography.Text>
       </div>
 
-      <div className="card form-card">
+      <Card style={{ maxWidth: 680 }}>
         {error && (
-          <div className="alert alert-error" role="alert">
-            <span>{error}</span>
-          </div>
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            style={{ marginBottom: 16 }}
+          />
         )}
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="ticket-title" className="form-label">
-              Title<span className="required-mark">*</span>
-            </label>
-            <input
-              id="ticket-title"
-              type="text"
-              className="form-control"
+        <Form<CreateTicketFormValues>
+          layout="vertical"
+          onFinish={handleSubmit}
+        >
+          <Form.Item
+            name="title"
+            label="Title"
+            rules={[
+              { required: true, message: "Title is required." },
+              { whitespace: true, message: "Title cannot be blank." },
+            ]}
+          >
+            <Input
               placeholder="e.g., Cannot connect to corporate VPN"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
               disabled={submitting}
             />
-          </div>
+          </Form.Item>
 
-          <div className="form-group">
-            <label htmlFor="ticket-description" className="form-label">
-              Description<span className="required-mark">*</span>
-            </label>
-            <textarea
-              id="ticket-description"
-              className="form-control"
+          <Form.Item
+            name="description"
+            label="Description"
+            rules={[
+              { required: true, message: "Description is required." },
+              { whitespace: true, message: "Description cannot be blank." },
+            ]}
+          >
+            <Input.TextArea
+              rows={5}
               placeholder="Describe the issue, steps to reproduce, and impact..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              required
               disabled={submitting}
             />
-          </div>
+          </Form.Item>
 
-          <div className="form-group">
-            <label htmlFor="ticket-assignee" className="form-label">
-              Assignee (optional)
-            </label>
-            <select
-              id="ticket-assignee"
-              className="form-control"
-              value={assigneeId}
-              onChange={(e) => setAssigneeId(e.target.value)}
-              disabled={submitting || usersLoading}
-            >
-              <option value="">
-                {usersLoading ? "Loading team members..." : "Unassigned"}
-              </option>
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="btn btn-primary"
+          <Form.Item name="assigneeId" label="Assignee (optional)">
+            <Select
+              allowClear
+              placeholder={
+                usersLoading ? "Loading team members..." : "Unassigned"
+              }
+              loading={usersLoading}
               disabled={submitting}
-            >
-              {submitting ? "Creating Ticket..." : "Create Ticket"}
-            </button>
-            <Link to="/" className="btn btn-secondary">
-              Cancel
-            </Link>
-          </div>
-        </form>
-      </div>
-    </section>
+              options={users.map((user) => ({
+                value: user.id,
+                label: user.name,
+              }))}
+            />
+          </Form.Item>
+
+          <Form.Item style={{ marginBottom: 0 }}>
+            <Space>
+              <Button type="primary" htmlType="submit" loading={submitting}>
+                {submitting ? "Creating Ticket..." : "Create Ticket"}
+              </Button>
+              <Button onClick={() => navigate("/")} disabled={submitting}>
+                Cancel
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
+      </Card>
+    </Space>
   );
 }

@@ -10,10 +10,10 @@ const USE_MOCK = true;
 const BASE_URL = "http://localhost:8000";
 
 const MOCK_USERS: User[] = [
-  { id: "u-1", name: "Alice Chen" },
-  { id: "u-2", name: "Marcus Vance" },
-  { id: "u-3", name: "Priya Nair" },
-  { id: "u-4", name: "Daniel Kim" },
+  { id: "u-1", name: "Alice Chen", email: "alice@servicedesk.ai", role: "Support Lead" },
+  { id: "u-2", name: "Marcus Vance", email: "marcus@servicedesk.ai", role: "Systems Engineer" },
+  { id: "u-3", name: "Priya Nair", email: "priya@servicedesk.ai", role: "IT Specialist" },
+  { id: "u-4", name: "Daniel Kim", email: "daniel@servicedesk.ai", role: "Security Ops" },
 ];
 
 let mockTickets: Ticket[] = [

@@ -3,6 +3,8 @@ export type TicketStatus = "Open" | "In Progress" | "Completed";
 export interface User {
   id: string;
   name: string;
+  email?: string;
+  role?: string;
 }
 
 export interface Ticket {
