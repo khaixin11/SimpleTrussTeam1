@@ -18,6 +18,7 @@ class TicketController:
         self.router.add_api_route("/tickets", self.create_ticket, methods=["POST"], response_model=TicketView, status_code=201, dependencies=needs_login)
         self.router.add_api_route("/tickets/{ticket_id}", self.get_ticket, methods=["GET"], response_model=TicketView, dependencies=needs_login)
         self.router.add_api_route("/tickets/{ticket_id}", self.update_ticket, methods=["PATCH"], response_model=TicketView, dependencies=needs_login)
+        self.router.add_api_route("/tickets/{ticket_id}", self.delete_ticket, methods=["DELETE"], status_code=204, dependencies=needs_login)
         # No login needed here: the signed link (made only for tickets you may see) is the permission
         self.router.add_api_route("/attachments/{attachment_id}/download", self.download_attachment, methods=["GET"])
 
@@ -79,7 +80,16 @@ class TicketController:
         except KeyError as error:
             raise HTTPException(status_code=404, detail=error.args[0])
 
-    # PATCH /tickets/{ticket_id} (Admin only) -> 403 for a Client, 400 for a bad status move, 404 for unknown ticket/user
+    # DELETE /tickets/{ticket_id} -> 204; 404 if not found (or not yours), 403 if a Client's ticket is no longer Open
+    def delete_ticket(self, ticket_id: str, request: Request):
+        try:
+            self.service.delete_ticket(ticket_id, request.state.user)
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error))
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=error.args[0])
+
+    # PATCH /tickets/{ticket_id} -> 403 for a Client changing anything but closing their own ticket, 400 for a bad status move, 404 for unknown ticket/user
     def update_ticket(self, ticket_id: str, data: TicketUpdateRequest, request: Request):
         try:
             return self.service.update_ticket(ticket_id, data, request.state.user).to_dict()

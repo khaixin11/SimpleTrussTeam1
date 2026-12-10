@@ -31,7 +31,14 @@ class PostgresRepository:
             email TEXT NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'Client' CHECK (role IN ('Admin', 'Client')),
+            department TEXT,
+            phone TEXT,
+            job_title TEXT,
+            bio TEXT,
+            avatar_url TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        for column in ("department", "phone", "job_title", "bio", "avatar_url"):  # for users tables made before the profile details existed
+            self.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {column} TEXT")
         self.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower ON users (lower(email))")  # one account per email, any letter case
         self.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
@@ -42,12 +49,15 @@ class PostgresRepository:
             title TEXT NOT NULL,
             description TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT 'Others',
-            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
+            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed', 'Closed')),
             created_by BIGINT NOT NULL REFERENCES users(id),
             assignee_id BIGINT REFERENCES users(id),
             ai_result JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
         self.execute("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Others'")  # for tickets tables made before category existed
+        # for tickets tables made before the Closed status existed: swap the status rule for the new one
+        self.execute("ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_status_check")
+        self.execute("ALTER TABLE tickets ADD CONSTRAINT tickets_status_check CHECK (status IN ('Open', 'In Progress', 'Completed', 'Closed'))")
         # Files attached to tickets; the file itself is stored in the data column (deleted together with its ticket)
         self.execute("""CREATE TABLE IF NOT EXISTS attachments (
             id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -84,7 +94,10 @@ class PostgresRepository:
 
     # Turn a users row into a User object (ids are strings in the API)
     def row_to_user(self, row):
-        return User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user = User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user.department, user.phone, user.job_title = row["department"], row["phone"], row["job_title"]
+        user.bio, user.avatar_url = row["bio"], row["avatar_url"]
+        return user
 
     # Turn a joined ticket row into a Ticket object, including its assignee
     def row_to_ticket(self, row):
@@ -128,6 +141,20 @@ class PostgresRepository:
     def update_user_role(self, user_id, role):
         self.execute("UPDATE users SET role = %s WHERE id = %s", (role, user_id))
 
+    # Save a user's name, email and profile details; ValueError if the new email belongs to someone else
+    def update_user_profile(self, user):
+        try:
+            self.execute(
+                "UPDATE users SET name = %s, email = %s, department = %s, phone = %s, job_title = %s, bio = %s, avatar_url = %s WHERE id = %s",
+                (user.name, user.email, user.department, user.phone, user.job_title, user.bio, user.avatar_url, user.id),
+            )
+        except errors.UniqueViolation:
+            raise ValueError("Email is already registered")
+
+    # Save a new password hash for a user
+    def update_user_password(self, user_id, password_hash):
+        self.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
+
     # Insert a new ticket (id is None) or update an existing one
     def save_ticket(self, ticket):
         assignee_id = ticket.assignee.id if ticket.assignee else None
@@ -170,6 +197,11 @@ class PostgresRepository:
             rows = self.query(TICKET_SELECT + " WHERE t.created_by = %s ORDER BY t.id DESC", (created_by,))
         return self.attach_files([self.row_to_ticket(row) for row in rows])
 
+    # Delete a ticket (its files go with it)
+    def delete_ticket(self, id):
+        if self.valid_id(id):
+            self.execute("DELETE FROM tickets WHERE id = %s", (id,))
+
     # Store a file for a ticket and return its id
     def save_attachment(self, ticket_id, filename, content_type, data):
         return self.insert(
@@ -195,6 +227,10 @@ class PostgresRepository:
     # Forget a login (logout)
     def delete_token(self, token):
         self.execute("DELETE FROM sessions WHERE token = %s", (token,))
+
+    # Log a user out everywhere except the login with this token (used after a password change)
+    def delete_other_tokens(self, user_id, keep_token):
+        self.execute("DELETE FROM sessions WHERE user_id = %s AND token <> %s", (user_id, keep_token))
 
     # Return the user a still-valid login belongs to, or None
     def get_user_by_token(self, token):

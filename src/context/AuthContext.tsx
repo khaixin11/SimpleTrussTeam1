@@ -4,7 +4,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { apiLogin, apiLogout, apiRegister, getToken } from "../api/authApi";
+import {
+  apiChangePassword,
+  apiLogin,
+  apiLogout,
+  apiRegister,
+  apiUpdateProfile,
+  getToken,
+} from "../api/authApi";
 import { MOCK_USERS, USE_MOCK } from "../api/ticketApi";
 import type { Role, User } from "../types/ticket";
 
@@ -25,6 +32,8 @@ interface UpdateProfileInput {
   phone?: string;
   jobTitle?: string;
   bio?: string;
+  currentPassword?: string; // with newPassword: change the password (the real backend checks the current one)
+  newPassword?: string;
 }
 
 interface AuthContextValue {
@@ -183,6 +192,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) {
       throw new Error("Not authenticated.");
     }
+
+    if (!USE_MOCK) {
+      const { currentPassword, newPassword, ...fields } = input;
+      if (newPassword) {
+        await apiChangePassword(currentPassword ?? "", newPassword); // first, so a wrong password saves nothing
+      }
+      const saved = Object.keys(fields).length > 0 ? await apiUpdateProfile(fields) : user;
+      persistSession(saved);
+      return saved;
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     const updated: User = {

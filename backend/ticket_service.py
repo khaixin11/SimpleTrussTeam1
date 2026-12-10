@@ -58,12 +58,12 @@ class TicketService:
             ticket.attachments = [{"id": str(file_id), "name": name, "type": data.attachment.contentType, "size": len(file_bytes)}]
         return self.add_links([ticket])[0]
 
-    # Admin only: change status and/or assignee ("" unassigns).
-    # PermissionError for a Client, KeyError if ticket or user is missing, ValueError if the move is not allowed.
+    # Change status and/or assignee ("" unassigns). An Admin can change any ticket; a Client can only close their own.
+    # PermissionError for any other Client change, KeyError if ticket or user is missing, ValueError if the move is not allowed.
     def update_ticket(self, ticket_id, data, user):
-        if not user.is_admin():
-            raise PermissionError("Only an Admin can change a ticket")
-        ticket = self.get_ticket(ticket_id, user)
+        ticket = self.get_ticket(ticket_id, user)  # a Client gets "not found" for other people's tickets
+        if not user.is_admin() and not (data.status == "Closed" and data.assigneeId is None):
+            raise PermissionError("Only an Admin can change a ticket (you can close your own tickets)")
         assignee = self.find_user(data.assigneeId)
         if data.status is not None:
             ticket.change_status(data.status)  # may raise ValueError, before we touch the assignee
@@ -71,6 +71,14 @@ class TicketService:
             ticket.assignee = assignee
         self.repo.save_ticket(ticket)
         return ticket
+
+    # Delete a ticket and its files. An Admin can delete any ticket; a Client only their own, and only while it is still Open.
+    # KeyError if the ticket is not found (or is someone else's), PermissionError if a Client's ticket is already being handled.
+    def delete_ticket(self, ticket_id, user):
+        ticket = self.get_ticket(ticket_id, user)
+        if not user.is_admin() and ticket.status != "Open":
+            raise PermissionError("You can only delete your own tickets while they are still Open")
+        self.repo.delete_ticket(ticket.id)
 
     # Admin only: make someone an Admin or a Client. PermissionError for a Client, KeyError if the user is unknown,
     # ValueError if an Admin tries to change their own role (so the system can never lose its last Admin).

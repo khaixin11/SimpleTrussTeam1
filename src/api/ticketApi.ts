@@ -489,6 +489,21 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
   return mapBackendTicket(data);
 }
 
+export async function deleteTicket(id: string): Promise<void> {
+  if (USE_MOCK) {
+    await delay(200);
+    mockTickets = mockTickets.filter((item) => item.id !== id);
+    return;
+  }
+  const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  if (!response.ok) {
+    await handleResponse<unknown>(response); // throws with the backend's message
+  }
+}
+
 export async function updateTicket(
   id: string,
   payload: UpdateTicketPayload

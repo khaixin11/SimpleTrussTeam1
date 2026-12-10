@@ -1,6 +1,7 @@
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
+  DeleteOutlined,
   ReloadOutlined,
   SettingOutlined,
   StopOutlined,
@@ -27,7 +28,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getTickets, updateTicket } from "../../api/ticketApi";
+import { deleteTicket, getTickets, updateTicket } from "../../api/ticketApi";
 import { AiResultBadge, StatusBadge } from "../../components/Badges";
 import type { Ticket, TicketStatus } from "../../types/ticket";
 
@@ -43,6 +44,7 @@ export function AdminTicketsPage() {
   const [statusFilter, setStatusFilter] = useState<FilterTab>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const loadTickets = useCallback(async () => {
     setLoading(true);
@@ -62,6 +64,21 @@ export function AdminTicketsPage() {
   useEffect(() => {
     void loadTickets();
   }, [loadTickets]);
+
+  async function handleDeleteTicket(ticketId: string) {
+    setDeletingId(ticketId);
+    try {
+      await deleteTicket(ticketId);
+      setTickets((prev) => prev.filter((item) => item.id !== ticketId));
+      message.success("Ticket deleted");
+    } catch (err) {
+      message.error(
+        err instanceof Error ? err.message : "Failed to delete ticket."
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function handleCloseTicket(ticketId: string) {
     setClosingId(ticketId);
@@ -181,7 +198,7 @@ export function AdminTicketsPage() {
     {
       title: "Actions",
       key: "actions",
-      width: 190,
+      width: 300,
       render: (_, record) => {
         const canClose =
           record.status === "Open" || record.status === "In Progress";
@@ -215,6 +232,23 @@ export function AdminTicketsPage() {
                 </Button>
               </Popconfirm>
             )}
+            <Popconfirm
+              title="Delete this ticket?"
+              description="This permanently removes the ticket and its attached file."
+              onConfirm={() => void handleDeleteTicket(record.id)}
+              okText="Delete"
+              okButtonProps={{ danger: true }}
+              cancelText="Cancel"
+            >
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                loading={deletingId === record.id}
+              >
+                Delete
+              </Button>
+            </Popconfirm>
           </Space>
         );
       },

@@ -1,4 +1,5 @@
 import {
+  DeleteOutlined,
   EyeOutlined,
   PaperClipOutlined,
   PlusOutlined,
@@ -24,7 +25,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getTickets, updateTicket } from "../../api/ticketApi";
+import { deleteTicket, getTickets, updateTicket } from "../../api/ticketApi";
 import { AiResultBadge, StatusBadge } from "../../components/Badges";
 import { useAuth } from "../../context/AuthContext";
 import type { Ticket, TicketStatus } from "../../types/ticket";
@@ -41,6 +42,7 @@ export function UserTicketsPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<FilterTab>("All");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -67,6 +69,21 @@ export function UserTicketsPage() {
   useEffect(() => {
     void loadMyTickets();
   }, [loadMyTickets]);
+
+  async function handleDeleteTicket(ticketId: string) {
+    setDeletingId(ticketId);
+    try {
+      await deleteTicket(ticketId);
+      setTickets((prev) => prev.filter((item) => item.id !== ticketId));
+      message.success("Ticket deleted");
+    } catch (err) {
+      message.error(
+        err instanceof Error ? err.message : "Failed to delete ticket."
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   async function handleCloseTicket(ticketId: string) {
     setClosingId(ticketId);
@@ -173,7 +190,7 @@ export function UserTicketsPage() {
     {
       title: "Actions",
       key: "actions",
-      width: 190,
+      width: 290,
       render: (_, record) => {
         const canClose =
           record.status === "Open" || record.status === "In Progress";
@@ -202,6 +219,25 @@ export function UserTicketsPage() {
                   loading={closingId === record.id}
                 >
                   Close
+                </Button>
+              </Popconfirm>
+            )}
+            {record.status === "Open" && (
+              <Popconfirm
+                title="Delete this ticket?"
+                description="This permanently removes the ticket and its attached file."
+                onConfirm={() => void handleDeleteTicket(record.id)}
+                okText="Delete"
+                okButtonProps={{ danger: true }}
+                cancelText="Cancel"
+              >
+                <Button
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  loading={deletingId === record.id}
+                >
+                  Delete
                 </Button>
               </Popconfirm>
             )}

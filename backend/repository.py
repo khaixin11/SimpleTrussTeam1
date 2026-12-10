@@ -20,6 +20,11 @@ class TicketRepository:
             email TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'Client' CHECK (role IN ('Admin', 'Client')),
+            department TEXT,
+            phone TEXT,
+            job_title TEXT,
+            bio TEXT,
+            avatar_url TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now')))""")
         self.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
@@ -30,7 +35,7 @@ class TicketRepository:
             title TEXT NOT NULL,
             description TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT 'Others',
-            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
+            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed', 'Closed')),
             created_by INTEGER NOT NULL REFERENCES users(id),
             assignee_id INTEGER REFERENCES users(id),
             ai_result TEXT NOT NULL,
@@ -72,7 +77,10 @@ class TicketRepository:
 
     # Turn a users row into a User object (ids are strings in the API)
     def row_to_user(self, row):
-        return User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user = User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user.department, user.phone, user.job_title = row["department"], row["phone"], row["job_title"]
+        user.bio, user.avatar_url = row["bio"], row["avatar_url"]
+        return user
 
     # Turn a tickets row into a Ticket object, including its assignee
     def row_to_ticket(self, row):
@@ -110,6 +118,20 @@ class TicketRepository:
     # Change a user's role ("Admin" or "Client")
     def update_user_role(self, user_id, role):
         self.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+    # Save a user's name, email and profile details; ValueError if the new email belongs to someone else
+    def update_user_profile(self, user):
+        try:
+            self.execute(
+                "UPDATE users SET name = ?, email = ?, department = ?, phone = ?, job_title = ?, bio = ?, avatar_url = ? WHERE id = ?",
+                (user.name, user.email, user.department, user.phone, user.job_title, user.bio, user.avatar_url, user.id),
+            )
+        except sqlite3.IntegrityError:
+            raise ValueError("Email is already registered")
+
+    # Save a new password hash for a user
+    def update_user_password(self, user_id, password_hash):
+        self.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
 
     # Insert a new ticket (id is None) or update an existing one
     def save_ticket(self, ticket):
@@ -150,6 +172,10 @@ class TicketRepository:
             rows = self.query("SELECT * FROM tickets WHERE created_by = ? ORDER BY id DESC", (created_by,))
         return self.attach_files([self.row_to_ticket(row) for row in rows])
 
+    # Delete a ticket (its files go with it)
+    def delete_ticket(self, id):
+        self.execute("DELETE FROM tickets WHERE id = ?", (id,))
+
     # Store a file for a ticket and return its id
     def save_attachment(self, ticket_id, filename, content_type, data):
         return self.execute(
@@ -173,6 +199,10 @@ class TicketRepository:
     # Forget a login (logout)
     def delete_token(self, token):
         self.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+    # Log a user out everywhere except the login with this token (used after a password change)
+    def delete_other_tokens(self, user_id, keep_token):
+        self.execute("DELETE FROM sessions WHERE user_id = ? AND token <> ?", (user_id, keep_token))
 
     # Return the user a still-valid login belongs to, or None
     def get_user_by_token(self, token):

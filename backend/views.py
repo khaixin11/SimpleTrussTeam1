@@ -1,8 +1,8 @@
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
-# Only these three status values are accepted; anything else gets a 422
-Status = Literal["Open", "In Progress", "Completed"]
+# Only these status values are accepted; anything else gets a 422
+Status = Literal["Open", "In Progress", "Completed", "Closed"]
 
 # The two roles: Admin = system super admin, Client = normal user
 Role = Literal["Admin", "Client"]
@@ -37,6 +37,11 @@ class UserView(BaseModel):
     name: str
     role: str
     email: Optional[str] = None
+    department: Optional[str] = None
+    phone: Optional[str] = None
+    jobTitle: Optional[str] = None
+    bio: Optional[str] = None
+    avatarUrl: Optional[str] = None
 
 
 # JSON an Admin sends to change someone's role
@@ -49,6 +54,23 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=1)
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=6)
+
+
+# JSON the "Edit Profile" page sends. Only the fields that are sent change; an empty text clears an optional field.
+class ProfileUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    email: Optional[str] = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    department: Optional[str] = Field(default=None, max_length=100)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    jobTitle: Optional[str] = Field(default=None, max_length=100)
+    bio: Optional[str] = Field(default=None, max_length=1000)
+    avatarUrl: Optional[str] = Field(default=None, max_length=700_000)  # a small picture as a data URL (about 500 KB at most)
+
+
+# JSON for changing your own password
+class PasswordChangeRequest(BaseModel):
+    currentPassword: str
+    newPassword: str = Field(min_length=6)
 
 
 # JSON the client sends to log in

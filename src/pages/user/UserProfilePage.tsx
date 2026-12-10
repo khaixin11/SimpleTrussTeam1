@@ -32,6 +32,7 @@ interface ProfileFormValues {
   department?: string;
   phone?: string;
   bio?: string;
+  currentPassword?: string;
   newPassword?: string;
   confirmNewPassword?: string;
 }
@@ -66,21 +67,33 @@ export function UserProfilePage() {
       message.error("Please select an image file (PNG, JPG, etc.).");
       return false;
     }
+    if (file.size > 500 * 1024) {
+      message.error("Please choose a photo under 500 KB.");
+      return false;
+    }
 
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = typeof reader.result === "string" ? reader.result : "";
       if (!dataUrl) return;
-      await updateProfile({ avatarUrl: dataUrl });
-      message.success("Profile photo updated");
+      try {
+        await updateProfile({ avatarUrl: dataUrl });
+        message.success("Profile photo updated");
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : "Failed to update the photo.");
+      }
     };
     reader.readAsDataURL(file);
     return false;
   }
 
   async function handleRemovePhoto() {
-    await updateProfile({ avatarUrl: "" });
-    message.success("Profile photo removed");
+    try {
+      await updateProfile({ avatarUrl: "" });
+      message.success("Profile photo removed");
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "Failed to remove the photo.");
+    }
   }
 
   async function handleSubmit(values: ProfileFormValues) {
@@ -93,8 +106,11 @@ export function UserProfilePage() {
         department: values.department,
         phone: values.phone,
         bio: values.bio,
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
       });
       form.setFieldsValue({
+        currentPassword: "",
         newPassword: "",
         confirmNewPassword: "",
       });
@@ -280,6 +296,30 @@ export function UserProfilePage() {
                     ),
                     children: (
                       <Row gutter={16}>
+                        <Col xs={24}>
+                          <Form.Item
+                            name="currentPassword"
+                            label="Current Password"
+                            dependencies={["newPassword"]}
+                            rules={[
+                              ({ getFieldValue }) => ({
+                                validator(_, value) {
+                                  if (getFieldValue("newPassword") && !value) {
+                                    return Promise.reject(
+                                      new Error("Enter your current password to set a new one.")
+                                    );
+                                  }
+                                  return Promise.resolve();
+                                },
+                              }),
+                            ]}
+                          >
+                            <Input.Password
+                              placeholder="Your current password"
+                              disabled={saving}
+                            />
+                          </Form.Item>
+                        </Col>
                         <Col xs={24} sm={12}>
                           <Form.Item
                             name="newPassword"

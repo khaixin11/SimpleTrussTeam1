@@ -9,6 +9,12 @@ class User:
         self.role = role
         self.email = email
         self.password_hash = password_hash
+        # Optional profile details (the "Edit Profile" page); None until the user fills them in
+        self.department = None
+        self.phone = None
+        self.job_title = None
+        self.bio = None
+        self.avatar_url = None
 
     # True for the system super admin
     def is_admin(self):
@@ -18,17 +24,26 @@ class User:
     def to_dict(self):
         return {"id": self.id, "name": self.name, "role": self.role}
 
-    # Same, plus the email. Only used for the user's own login / register / me replies.
+    # Same, plus the email and profile details. Only used for the user's own login / register / me replies.
     def to_private_dict(self):
-        return {**self.to_dict(), "email": self.email}
+        return {
+            **self.to_dict(),
+            "email": self.email,
+            "department": self.department,
+            "phone": self.phone,
+            "jobTitle": self.job_title,
+            "bio": self.bio,
+            "avatarUrl": self.avatar_url,
+        }
 
 
 class Ticket:
     # Which statuses a ticket may move to from each status
     ALLOWED_MOVES = {
-        "Open": ["In Progress"],
-        "In Progress": ["Completed", "Open"],
-        "Completed": [],
+        "Open": ["In Progress", "Closed"],
+        "In Progress": ["Completed", "Open", "Closed"],
+        "Completed": [],  # finished: cannot be changed
+        "Closed": [],  # closed (by the requester or an Admin): cannot be changed
     }
 
     def __init__(self, id, title, description, assignee=None, ai_result=None, created_by=None, category="Others"):
