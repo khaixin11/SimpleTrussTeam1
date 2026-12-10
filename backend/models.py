@@ -1,0 +1,56 @@
+from datetime import datetime, timezone
+
+
+class User:
+    # role is "Admin" (system super admin) or "Client" (normal user)
+    def __init__(self, id, name, role, email=None, password_hash=None):
+        self.id = id  # None until the repository saves a new user
+        self.name = name
+        self.role = role
+        self.email = email
+        self.password_hash = password_hash
+
+    # True for the system super admin
+    def is_admin(self):
+        return self.role == "Admin"
+
+    # Turn the user into a plain dict for JSON (never includes the password)
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "role": self.role}
+
+
+class Ticket:
+    # Which statuses a ticket may move to from each status
+    ALLOWED_MOVES = {
+        "Open": ["In Progress"],
+        "In Progress": ["Completed", "Open"],
+        "Completed": [],
+    }
+
+    def __init__(self, id, title, description, assignee=None, ai_result=None, created_by=None):
+        self.id = id  # None until the repository saves a new ticket
+        self.title = title
+        self.description = description
+        self.status = "Open"
+        self.assignee = assignee  # a User object or None
+        self.ai_result = ai_result  # a dict from AIService
+        self.created_by = created_by  # id of the user who opened the ticket
+        self.created_at = datetime.now(timezone.utc).isoformat()  # always UTC, so every database stores the same moment
+
+    # Change status only if the rules allow it, otherwise raise ValueError
+    def change_status(self, new_status):
+        if new_status not in self.ALLOWED_MOVES[self.status]:
+            raise ValueError(f"Cannot change status from {self.status} to {new_status}")
+        self.status = new_status
+
+    # Turn the ticket into a plain dict for JSON (camelCase keys for the frontend)
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "title": self.title,
+            "description": self.description,
+            "status": self.status,
+            "assignee": self.assignee.to_dict() if self.assignee else None,
+            "aiResult": self.ai_result,
+            "createdAt": self.created_at,
+        }

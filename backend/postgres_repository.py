@@ -1,0 +1,163 @@
+from psycopg import errors
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+from models import Ticket, User
+
+# A ticket joined with its assignee, so one query returns everything
+TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_email, u.password_hash AS u_hash
+    FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id"""
+
+
+class PostgresRepository:
+    # Same methods as TicketRepository (repository.py), but the data lives in Postgres (Supabase)
+    def __init__(self, database_url, schema=None):
+        options = f"-c search_path={schema}" if schema else None  # only the tests use their own schema
+        # prepare_threshold=None keeps it working with Supabase's transaction pooler too
+        self.pool = ConnectionPool(
+            database_url, min_size=1, max_size=5, open=False,
+            kwargs={"row_factory": dict_row, "prepare_threshold": None, "options": options},
+        )
+        self.pool.open(wait=True, timeout=20)  # fails fast with a clear error if the URL or password is wrong
+
+        # Three plain tables. users = everyone who registered, sessions = who is logged in, tickets = the requests.
+        # The database itself enforces the rules: one account per email (any letter case), only the
+        # 2 roles, only the 3 statuses, and ids that point at real users.
+        # Row level security is left off on purpose (this backend is the only thing that talks to these tables).
+        self.execute("""CREATE TABLE IF NOT EXISTS users (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'Client' CHECK (role IN ('Admin', 'Client')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower ON users (lower(email))")  # one account per email, any letter case
+        self.execute("""CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id),
+            expires_at TIMESTAMPTZ NOT NULL)""")
+        self.execute("""CREATE TABLE IF NOT EXISTS tickets (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
+            created_by BIGINT NOT NULL REFERENCES users(id),
+            assignee_id BIGINT REFERENCES users(id),
+            ai_result JSONB NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+
+    # Close the connections (used by the tests)
+    def close(self):
+        self.pool.close()
+
+    # Run a SELECT and return all rows as dicts
+    def query(self, sql, params=()):
+        with self.pool.connection() as conn:
+            return conn.execute(sql, params).fetchall()
+
+    # Run an INSERT / UPDATE / DELETE / CREATE; it is saved when the block ends
+    def execute(self, sql, params=()):
+        with self.pool.connection() as conn:
+            conn.execute(sql, params)
+
+    # Run an INSERT and return the id Postgres chose
+    def insert(self, sql, params=()):
+        with self.pool.connection() as conn:
+            return conn.execute(sql + " RETURNING id", params).fetchone()["id"]
+
+    # ids are plain numbers; text like "abc" can never match a row (and Postgres would raise an error)
+    def valid_id(self, id):
+        text = "" if id is None else str(id)
+        return text.isascii() and text.isdigit() and len(text) <= 18
+
+    # Turn a users row into a User object (ids are strings in the API)
+    def row_to_user(self, row):
+        return User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+
+    # Turn a joined ticket row into a Ticket object, including its assignee
+    def row_to_ticket(self, row):
+        assignee = None
+        if row["assignee_id"] is not None:
+            assignee = User(str(row["assignee_id"]), row["u_name"], row["u_role"], row["u_email"], row["u_hash"])
+        ticket = Ticket(str(row["id"]), row["title"], row["description"], assignee, row["ai_result"], str(row["created_by"]))
+        ticket.status = row["status"]
+        ticket.created_at = row["created_at"].isoformat()
+        return ticket
+
+    # Return every user
+    def get_all_users(self):
+        return [self.row_to_user(row) for row in self.query("SELECT * FROM users ORDER BY id")]
+
+    # Return one user, or None if the id is unknown
+    def get_user(self, id):
+        if not self.valid_id(id):
+            return None
+        rows = self.query("SELECT * FROM users WHERE id = %s", (id,))
+        return self.row_to_user(rows[0]) if rows else None
+
+    # Return the user with this email (any letter case), or None
+    def get_user_by_email(self, email):
+        rows = self.query("SELECT * FROM users WHERE lower(email) = lower(%s)", (email,))
+        return self.row_to_user(rows[0]) if rows else None
+
+    # Insert a new user and give it the id Postgres chose; ValueError if the email is taken
+    def save_user(self, user):
+        try:
+            new_id = self.insert(
+                "INSERT INTO users (name, email, password_hash, role) VALUES (%s, %s, %s, %s)",
+                (user.name, user.email, user.password_hash, user.role),
+            )
+        except errors.UniqueViolation:
+            raise ValueError("Email is already registered")
+        user.id = str(new_id)
+
+    # Change a user's role ("Admin" or "Client")
+    def update_user_role(self, user_id, role):
+        self.execute("UPDATE users SET role = %s WHERE id = %s", (role, user_id))
+
+    # Insert a new ticket (id is None) or update an existing one
+    def save_ticket(self, ticket):
+        assignee_id = ticket.assignee.id if ticket.assignee else None
+        if ticket.id is None:
+            new_id = self.insert(
+                "INSERT INTO tickets (title, description, status, created_by, assignee_id, ai_result, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (ticket.title, ticket.description, ticket.status, ticket.created_by, assignee_id, Jsonb(ticket.ai_result), ticket.created_at),
+            )
+            ticket.id = str(new_id)
+        else:
+            self.execute(
+                "UPDATE tickets SET status = %s, assignee_id = %s, ai_result = %s WHERE id = %s",
+                (ticket.status, assignee_id, Jsonb(ticket.ai_result), ticket.id),
+            )
+
+    # Return one ticket, or None if the id is unknown
+    def get_ticket(self, id):
+        if not self.valid_id(id):
+            return None
+        rows = self.query(TICKET_SELECT + " WHERE t.id = %s", (id,))
+        return self.row_to_ticket(rows[0]) if rows else None
+
+    # Return tickets newest first: every ticket, or only the ones opened by this user id
+    def get_all_tickets(self, created_by=None):
+        if created_by is None:
+            rows = self.query(TICKET_SELECT + " ORDER BY t.id DESC")
+        else:
+            rows = self.query(TICKET_SELECT + " WHERE t.created_by = %s ORDER BY t.id DESC", (created_by,))
+        return [self.row_to_ticket(row) for row in rows]
+
+    # Remember a login for a user; it stops working after `lifetime` (a Postgres interval like "+7 days")
+    def save_token(self, token, user_id, lifetime="+7 days"):
+        self.execute("DELETE FROM sessions WHERE expires_at <= now()")  # tidy up old logins
+        self.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (%s, %s, now() + %s::interval)", (token, user_id, lifetime))
+
+    # Forget a login (logout)
+    def delete_token(self, token):
+        self.execute("DELETE FROM sessions WHERE token = %s", (token,))
+
+    # Return the user a still-valid login belongs to, or None
+    def get_user_by_token(self, token):
+        rows = self.query(
+            "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = %s AND s.expires_at > now()",
+            (token,),
+        )
+        return self.row_to_user(rows[0]) if rows else None

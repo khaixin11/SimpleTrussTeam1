@@ -17,13 +17,9 @@ interface SignUpInput {
 }
 
 interface UpdateProfileInput {
-  name?: string;
-  email?: string;
+  name: string;
+  email: string;
   department?: string;
-  avatarUrl?: string;
-  phone?: string;
-  jobTitle?: string;
-  bio?: string;
 }
 
 interface AuthContextValue {
@@ -169,21 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const updated: User = {
       ...user,
-      name: input.name !== undefined ? input.name.trim() : user.name,
-      email: input.email !== undefined ? input.email.trim() : user.email,
-      department:
-        input.department !== undefined
-          ? input.department.trim() || undefined
-          : user.department,
-      avatarUrl:
-        input.avatarUrl !== undefined ? input.avatarUrl || undefined : user.avatarUrl,
-      phone:
-        input.phone !== undefined ? input.phone.trim() || undefined : user.phone,
-      jobTitle:
-        input.jobTitle !== undefined
-          ? input.jobTitle.trim() || undefined
-          : user.jobTitle,
-      bio: input.bio !== undefined ? input.bio.trim() || undefined : user.bio,
+      name: input.name.trim(),
+      email: input.email.trim(),
+      department: input.department?.trim() || undefined,
     };
 
     persistSession(updated);

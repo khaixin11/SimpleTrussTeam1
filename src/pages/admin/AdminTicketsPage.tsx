@@ -110,10 +110,8 @@ export function AdminTicketsPage() {
       title: "ID",
       dataIndex: "id",
       key: "id",
-      width: 115,
-      render: (id: string) => (
-        <Tag style={{ whiteSpace: "nowrap", margin: 0 }}>{id}</Tag>
-      ),
+      width: 95,
+      render: (id: string) => <Typography.Text code>{id}</Typography.Text>,
     },
     {
       title: "Title",

@@ -148,14 +148,11 @@ export function AuditLogPage() {
       title: "Performed By",
       dataIndex: "actorName",
       key: "actorName",
-      width: 210,
+      width: 170,
       render: (actorName: string, record) => (
-        <Space size={8} wrap={false}>
-          <span style={{ whiteSpace: "nowrap" }}>{actorName}</span>
-          <Tag
-            color={record.actorRole === "admin" ? "purple" : "blue"}
-            style={{ margin: 0 }}
-          >
+        <Space size={6}>
+          <span>{actorName}</span>
+          <Tag color={record.actorRole === "admin" ? "purple" : "blue"}>
             {record.actorRole}
           </Tag>
         </Space>
