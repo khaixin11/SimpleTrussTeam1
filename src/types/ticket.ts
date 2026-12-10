@@ -14,10 +14,10 @@ export interface User {
   name: string;
   email: string;
   role: Role;
-  department?: string;
   avatarUrl?: string;
   phone?: string;
   jobTitle?: string;
+  department?: string;
   bio?: string;
 }
 

@@ -1,7 +1,7 @@
 import json
 import os
 import sqlite3
-from models import Ticket, User
+from models import AuditLog, Ticket, User
 
 # The database is one file next to this code (the repo's .gitignore already skips db.sqlite3)
 DEFAULT_DB = os.path.join(os.path.dirname(__file__), "db.sqlite3")
@@ -20,6 +20,11 @@ class TicketRepository:
             email TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'Client' CHECK (role IN ('Admin', 'Client')),
+            department TEXT,
+            phone TEXT,
+            job_title TEXT,
+            bio TEXT,
+            avatar_url TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now')))""")
         self.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
@@ -30,7 +35,7 @@ class TicketRepository:
             title TEXT NOT NULL,
             description TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT 'Others',
-            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
+            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed', 'Closed')),
             created_by INTEGER NOT NULL REFERENCES users(id),
             assignee_id INTEGER REFERENCES users(id),
             ai_result TEXT NOT NULL,
@@ -44,6 +49,20 @@ class TicketRepository:
             size INTEGER NOT NULL,
             data BLOB NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now')))""")
+        # Audit log of ticket activity; kept even if a ticket is deleted so history is never lost
+        self.execute("""CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ticket_id TEXT NOT NULL,
+            ticket_title TEXT NOT NULL,
+            ticket_owner_id INTEGER REFERENCES users(id),
+            action TEXT NOT NULL CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED')),
+            actor_id INTEGER REFERENCES users(id),
+            actor_name TEXT NOT NULL,
+            actor_role TEXT NOT NULL CHECK (actor_role IN ('admin', 'user')),
+            details TEXT NOT NULL,
+            created_at TEXT NOT NULL)""")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_owner_idx ON audit_logs (ticket_owner_id)")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_actor_idx ON audit_logs (actor_id)")
 
     # Open a connection with foreign keys on (SQLite ignores them unless this is set every time)
     def connect(self):
@@ -72,7 +91,10 @@ class TicketRepository:
 
     # Turn a users row into a User object (ids are strings in the API)
     def row_to_user(self, row):
-        return User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user = User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user.department, user.phone, user.job_title = row["department"], row["phone"], row["job_title"]
+        user.bio, user.avatar_url = row["bio"], row["avatar_url"]
+        return user
 
     # Turn a tickets row into a Ticket object, including its assignee
     def row_to_ticket(self, row):
@@ -81,6 +103,21 @@ class TicketRepository:
         ticket.status = row["status"]
         ticket.created_at = row["created_at"]
         return ticket
+
+    # Turn an audit_logs row into an AuditLog object
+    def row_to_audit_log(self, row):
+        return AuditLog(
+            id=str(row["id"]),
+            ticket_id=row["ticket_id"],
+            ticket_title=row["ticket_title"],
+            action=row["action"],
+            actor_name=row["actor_name"],
+            actor_role=row["actor_role"],
+            details=row["details"],
+            ticket_owner_id=row["ticket_owner_id"],
+            actor_id=row["actor_id"],
+            timestamp=row["created_at"],
+        )
 
     # Return every user
     def get_all_users(self):
@@ -110,6 +147,20 @@ class TicketRepository:
     # Change a user's role ("Admin" or "Client")
     def update_user_role(self, user_id, role):
         self.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+    # Save a user's name, email and profile details; ValueError if the new email belongs to someone else
+    def update_user_profile(self, user):
+        try:
+            self.execute(
+                "UPDATE users SET name = ?, email = ?, department = ?, phone = ?, job_title = ?, bio = ?, avatar_url = ? WHERE id = ?",
+                (user.name, user.email, user.department, user.phone, user.job_title, user.bio, user.avatar_url, user.id),
+            )
+        except sqlite3.IntegrityError:
+            raise ValueError("Email is already registered")
+
+    # Save a new password hash for a user
+    def update_user_password(self, user_id, password_hash):
+        self.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
 
     # Insert a new ticket (id is None) or update an existing one
     def save_ticket(self, ticket):
@@ -150,6 +201,10 @@ class TicketRepository:
             rows = self.query("SELECT * FROM tickets WHERE created_by = ? ORDER BY id DESC", (created_by,))
         return self.attach_files([self.row_to_ticket(row) for row in rows])
 
+    # Delete a ticket (its files go with it)
+    def delete_ticket(self, id):
+        self.execute("DELETE FROM tickets WHERE id = ?", (id,))
+
     # Store a file for a ticket and return its id
     def save_attachment(self, ticket_id, filename, content_type, data):
         return self.execute(
@@ -174,7 +229,47 @@ class TicketRepository:
     def delete_token(self, token):
         self.execute("DELETE FROM sessions WHERE token = ?", (token,))
 
+    # Log a user out everywhere except the login with this token (used after a password change)
+    def delete_other_tokens(self, user_id, keep_token):
+        self.execute("DELETE FROM sessions WHERE user_id = ? AND token <> ?", (user_id, keep_token))
+
     # Return the user a still-valid login belongs to, or None
     def get_user_by_token(self, token):
         rows = self.query("SELECT user_id FROM sessions WHERE token = ? AND expires_at > datetime('now')", (token,))
         return self.get_user(rows[0]["user_id"]) if rows else None
+
+    # Store one audit log entry and give it its id
+    def save_audit_log(self, entry):
+        new_id = self.execute(
+            """INSERT INTO audit_logs
+                (ticket_id, ticket_title, ticket_owner_id, action, actor_id, actor_name, actor_role, details, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                entry.ticket_id,
+                entry.ticket_title,
+                entry.ticket_owner_id,
+                entry.action,
+                entry.actor_id,
+                entry.actor_name,
+                entry.actor_role,
+                entry.details,
+                entry.timestamp,
+            ),
+        )
+        entry.id = str(new_id)
+        return entry
+
+    # Number of audit log entries stored (used once to backfill pre-existing tickets)
+    def count_audit_logs(self):
+        return self.query("SELECT COUNT(*) AS count FROM audit_logs")[0]["count"]
+
+    # Return audit logs newest first: all entries for an Admin (user_id=None), or only entries for this Client's tickets/actions
+    def get_audit_logs(self, user_id=None):
+        if user_id is None:
+            rows = self.query("SELECT * FROM audit_logs ORDER BY id DESC")
+        else:
+            rows = self.query(
+                "SELECT * FROM audit_logs WHERE ticket_owner_id = ? OR actor_id = ? ORDER BY id DESC",
+                (user_id, user_id),
+            )
+        return [self.row_to_audit_log(row) for row in rows]

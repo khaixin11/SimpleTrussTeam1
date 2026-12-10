@@ -17,11 +17,17 @@ export function clearSession(): void {
 
 // The backend's roles are "Admin" / "Client"; the UI uses "admin" / "user"
 function toUser(raw: Record<string, unknown>): User {
+  const text = (value: unknown) => (value ? String(value) : undefined);
   return {
     id: String(raw.id),
     name: String(raw.name),
     email: String(raw.email ?? ""),
     role: String(raw.role).toLowerCase() === "admin" ? "admin" : "user",
+    department: text(raw.department),
+    phone: text(raw.phone),
+    jobTitle: text(raw.jobTitle),
+    bio: text(raw.bio),
+    avatarUrl: text(raw.avatarUrl),
   };
 }
 
@@ -57,6 +63,41 @@ export function apiRegister(name: string, email: string, password: string): Prom
 
 export function apiLogin(email: string, password: string): Promise<User> {
   return post("/auth/login", { email, password });
+}
+
+// A logged-in call to an /auth route. Returns the JSON reply, or null when the backend answers 204 (no content).
+async function authed(path: string, method: string, body: object): Promise<Record<string, unknown> | null> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("Cannot reach the server. Is the backend running?");
+  }
+
+  if (response.status === 401) {
+    // The login expired: forget it and go back to the login page
+    clearSession();
+    window.location.assign("/login");
+  }
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null);
+    throw new Error(typeof errorBody?.detail === "string" ? errorBody.detail : "Please check the values you entered.");
+  }
+  return response.status === 204 ? null : ((await response.json()) as Record<string, unknown>);
+}
+
+// Save the Edit Profile form (only the fields you pass change; an empty text clears an optional field)
+export async function apiUpdateProfile(fields: Partial<Omit<User, "id" | "role">>): Promise<User> {
+  return toUser((await authed("/auth/me", "PATCH", fields)) ?? {});
+}
+
+// Change your password (the backend checks the current one)
+export async function apiChangePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await authed("/auth/change-password", "POST", { currentPassword, newPassword });
 }
 
 // Tell the backend to forget the token, then clear it here (the browser logs out even if the call fails)

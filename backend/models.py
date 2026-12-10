@@ -9,6 +9,12 @@ class User:
         self.role = role
         self.email = email
         self.password_hash = password_hash
+        # Optional profile details (the "Edit Profile" page); None until the user fills them in
+        self.department = None
+        self.phone = None
+        self.job_title = None
+        self.bio = None
+        self.avatar_url = None
 
     # True for the system super admin
     def is_admin(self):
@@ -18,17 +24,26 @@ class User:
     def to_dict(self):
         return {"id": self.id, "name": self.name, "role": self.role}
 
-    # Same, plus the email. Only used for the user's own login / register / me replies.
+    # Same, plus the email and profile details. Only used for the user's own login / register / me replies.
     def to_private_dict(self):
-        return {**self.to_dict(), "email": self.email}
+        return {
+            **self.to_dict(),
+            "email": self.email,
+            "department": self.department,
+            "phone": self.phone,
+            "jobTitle": self.job_title,
+            "bio": self.bio,
+            "avatarUrl": self.avatar_url,
+        }
 
 
 class Ticket:
     # Which statuses a ticket may move to from each status
     ALLOWED_MOVES = {
-        "Open": ["In Progress"],
-        "In Progress": ["Completed", "Open"],
-        "Completed": [],
+        "Open": ["In Progress", "Closed"],
+        "In Progress": ["Completed", "Open", "Closed"],
+        "Completed": [],  # finished: cannot be changed
+        "Closed": [],  # closed (by the requester or an Admin): cannot be changed
     }
 
     def __init__(self, id, title, description, assignee=None, ai_result=None, created_by=None, category="Others"):
@@ -63,4 +78,44 @@ class Ticket:
             "attachments": self.attachments,
             "aiResult": self.ai_result,
             "createdAt": self.created_at,
+        }
+
+
+class AuditLog:
+    # One recorded event on a ticket (created, AI triaged, assigned, status changed, closed, or deleted)
+    def __init__(
+        self,
+        id,
+        ticket_id,
+        ticket_title,
+        action,
+        actor_name,
+        actor_role,
+        details,
+        ticket_owner_id=None,
+        actor_id=None,
+        timestamp=None,
+    ):
+        self.id = id  # None until the repository saves it
+        self.ticket_id = str(ticket_id)
+        self.ticket_title = ticket_title
+        self.ticket_owner_id = str(ticket_owner_id) if ticket_owner_id is not None else None
+        self.action = action
+        self.actor_id = str(actor_id) if actor_id is not None else None
+        self.actor_name = actor_name
+        self.actor_role = "admin" if str(actor_role).lower() == "admin" else "user"
+        self.details = details
+        self.timestamp = timestamp or datetime.now(timezone.utc).isoformat()
+
+    # Turn the audit log entry into a plain dict for JSON (camelCase keys for the frontend)
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "ticketId": self.ticket_id,
+            "ticketTitle": self.ticket_title,
+            "action": self.action,
+            "actorName": self.actor_name,
+            "actorRole": self.actor_role,
+            "details": self.details,
+            "timestamp": self.timestamp,
         }

@@ -1,15 +1,13 @@
-import {
-  createContext,
-  useContext,
-  useState,
-  type ReactNode,
-} from "react";
-import { apiLogin, apiLogout, apiRegister, getToken } from "../api/authApi";
-import { MOCK_USERS, USE_MOCK } from "../api/ticketApi";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { MOCK_USERS } from "../api/ticketApi";
 import type { Role, User } from "../types/ticket";
 
 const SESSION_KEY = "ai_service_desk_user";
 const ACCOUNTS_KEY = "ai_service_desk_accounts";
+
+interface StoredAccount extends User {
+  password?: string;
+}
 
 interface SignUpInput {
   name: string;
@@ -18,19 +16,19 @@ interface SignUpInput {
 }
 
 interface UpdateProfileInput {
-  name?: string;
-  email?: string;
-  department?: string;
+  name: string;
+  email: string;
   avatarUrl?: string;
   phone?: string;
   jobTitle?: string;
+  department?: string;
   bio?: string;
+  newPassword?: string;
 }
 
 interface AuthContextValue {
   user: User | null;
   login: (email: string, password: string) => Promise<User>;
-  loginDemo: (role: Role) => Promise<User>;
   signup: (input: SignUpInput) => Promise<User>;
   updateProfile: (input: UpdateProfileInput) => Promise<User>;
   logout: () => void;
@@ -39,8 +37,6 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function readStoredUser(): User | null {
-  // With the real backend, a saved user without a login token is a leftover from demo mode: not logged in
-  if (!USE_MOCK && !getToken()) return null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
@@ -53,29 +49,27 @@ function readStoredUser(): User | null {
     ) {
       return parsed;
     }
-    return null;
   } catch {
-    return null;
+    // Ignore invalid or unavailable local storage.
   }
+  return null;
 }
 
-function readAccounts(): User[] {
+function readCustomAccounts(): StoredAccount[] {
   try {
     const raw = localStorage.getItem(ACCOUNTS_KEY);
-    const custom = raw ? (JSON.parse(raw) as User[]) : [];
-    return [...MOCK_USERS, ...custom];
+    return raw ? (JSON.parse(raw) as StoredAccount[]) : [];
   } catch {
-    return [...MOCK_USERS];
+    return [];
   }
 }
 
-function formatNameFromEmail(email: string): string {
-  const localPart = email.split("@")[0] || "User";
-  return localPart
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+function saveAccounts(accounts: StoredAccount[]) {
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    // Keep this mock portal usable when local storage is unavailable.
+  }
 }
 
 export function getHomePathForRole(role: Role): string {
@@ -87,75 +81,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function persistSession(nextUser: User) {
     setUser(nextUser);
-    localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+    } catch {
+      // Keep the signed-in session in memory if storage is unavailable.
+    }
   }
 
   async function login(email: string, password: string): Promise<User> {
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password.trim()) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password.trim()) {
       throw new Error("Please enter both email and password.");
     }
 
-    if (!USE_MOCK) {
-      const signedIn = await apiLogin(trimmedEmail, password); // the real backend checks the password
-      persistSession(signedIn);
-      return signedIn;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+
+    if (normalizedEmail === "admin@simpletruss.com") {
+      if (password !== "admin123") throw new Error("Invalid email or password.");
+      const defaultAdmin = MOCK_USERS.find(
+        (account) => account.email === normalizedEmail
+      )!;
+      const storedAdmin = readCustomAccounts().find(
+        (account) => account.email.toLowerCase() === normalizedEmail
+      );
+      const { password: _password, ...adminProfile } = storedAdmin ?? {};
+      const admin: User = {
+        ...defaultAdmin,
+        ...adminProfile,
+        role: "admin",
+        email: defaultAdmin.email,
+      };
+      persistSession(admin);
+      return admin;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 240));
-
-    if (trimmedEmail.toLowerCase() === "admin@simpletruss.com") {
-      if (password !== "admin123") {
-        throw new Error("Invalid admin password.");
-      }
-      const adminUser =
-        MOCK_USERS.find((u) => u.email === "admin@simpletruss.com") ??
-        MOCK_USERS[2];
-      persistSession(adminUser);
-      return adminUser;
-    }
-
-    const accounts = readAccounts().filter((acc) => acc.role === "user");
-    const matched = accounts.find(
-      (acc) => acc.email.toLowerCase() === trimmedEmail.toLowerCase()
+    const customAccount = readCustomAccounts().find(
+      (candidate) => candidate.email.toLowerCase() === normalizedEmail
     );
+    const builtInAccount = MOCK_USERS.find(
+      (candidate) => candidate.email.toLowerCase() === normalizedEmail
+    );
+    const account: StoredAccount | undefined =
+      customAccount ?? (builtInAccount ? { ...builtInAccount } : undefined);
+    if (!account || account.role !== "user" || account.password !== password) {
+      throw new Error("Invalid email or password.");
+    }
 
-    const authenticatedUser: User = matched ?? {
-      id: `u-${Date.now()}`,
-      name: formatNameFromEmail(trimmedEmail),
-      email: trimmedEmail,
-      role: "user",
-      department: "General",
-    };
-
+    const { password: _password, ...authenticatedUser } = account;
     persistSession(authenticatedUser);
     return authenticatedUser;
   }
 
-  async function loginDemo(role: Role): Promise<User> {
-    if (!USE_MOCK) {
-      throw new Error("Demo accounts only work with mock data. Please log in with a real account.");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    const demoUser =
-      MOCK_USERS.find((u) => u.role === role) ?? MOCK_USERS[0];
-    persistSession(demoUser);
-    return demoUser;
-  }
-
   async function signup(input: SignUpInput): Promise<User> {
-    if (!USE_MOCK) {
-      const created = await apiRegister(input.name.trim(), input.email.trim(), input.password); // saved in the database
-      persistSession(created);
-      return created;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const email = input.email.trim().toLowerCase();
+    if (email === "admin@simpletruss.com") {
+      throw new Error("An account with this email already exists.");
     }
-
-    await new Promise((resolve) => setTimeout(resolve, 260));
-    const accounts = readAccounts();
-    const exists = accounts.some(
-      (acc) => acc.email.toLowerCase() === input.email.trim().toLowerCase()
-    );
-    if (exists) {
+    const accounts = readCustomAccounts();
+    if (accounts.some((account) => account.email.toLowerCase() === email)) {
       throw new Error("An account with this email already exists.");
     }
 
@@ -164,71 +148,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name: input.name.trim(),
       email: input.email.trim(),
       role: "user",
-      department: "General",
     };
-
-    try {
-      const raw = localStorage.getItem(ACCOUNTS_KEY);
-      const custom = raw ? (JSON.parse(raw) as User[]) : [];
-      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...custom, newUser]));
-    } catch {
-      // Ignore storage errors for custom account list
-    }
-
+    saveAccounts([...accounts, { ...newUser, password: input.password }]);
     persistSession(newUser);
     return newUser;
   }
 
   async function updateProfile(input: UpdateProfileInput): Promise<User> {
-    if (!user) {
-      throw new Error("Not authenticated.");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    if (!user) throw new Error("Not authenticated.");
+    await new Promise((resolve) => setTimeout(resolve, 160));
 
     const updated: User = {
       ...user,
-      name: input.name !== undefined ? input.name.trim() : user.name,
-      email: input.email !== undefined ? input.email.trim() : user.email,
-      department:
-        input.department !== undefined
-          ? input.department.trim() || undefined
-          : user.department,
-      avatarUrl:
-        input.avatarUrl !== undefined ? input.avatarUrl || undefined : user.avatarUrl,
-      phone:
-        input.phone !== undefined ? input.phone.trim() || undefined : user.phone,
-      jobTitle:
-        input.jobTitle !== undefined
-          ? input.jobTitle.trim() || undefined
-          : user.jobTitle,
-      bio: input.bio !== undefined ? input.bio.trim() || undefined : user.bio,
+      name: input.name.trim(),
+      email: input.email.trim(),
+      avatarUrl: input.avatarUrl || undefined,
+      phone: input.phone?.trim() || undefined,
+      jobTitle: input.jobTitle?.trim() || undefined,
+      department: input.department?.trim() || undefined,
+      bio: input.bio?.trim() || undefined,
     };
 
+    const customAccounts = readCustomAccounts();
+    const accounts = customAccounts.filter((account) => account.id !== user.id);
+    const existing = customAccounts.find((account) => account.id === user.id);
+    saveAccounts([
+      ...accounts,
+      {
+        ...updated,
+        password: input.newPassword || existing?.password,
+      },
+    ]);
     persistSession(updated);
     return updated;
   }
 
   function logout() {
-    if (!USE_MOCK) {
-      apiLogout();
-    }
     setUser(null);
-    localStorage.removeItem(SESSION_KEY);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // In-memory sign-out still works if storage is unavailable.
+    }
   }
 
   return (
-    <AuthContext.Provider
-      value={{ user, login, loginDemo, signup, updateProfile, logout }}
-    >
+    <AuthContext.Provider value={{ user, login, signup, updateProfile, logout }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
-  return ctx;
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used within an AuthProvider");
+  return context;
 }

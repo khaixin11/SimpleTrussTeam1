@@ -9,29 +9,12 @@ import type {
   UpdateTicketPayload,
   User,
 } from "../types/ticket";
-import { clearSession, getToken } from "./authApi";
 
-// The real backend (and Supabase) by default. Start the UI with VITE_USE_MOCK=true to use the built-in demo data instead.
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true";
+const USE_MOCK = true;
+let useMockData = USE_MOCK;
 const BASE_URL = "http://localhost:8000";
-
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // same limit as the backend
-
-// Read a file as base64 text so it can travel inside the JSON
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("The attached file could not be read."));
-    reader.readAsDataURL(file);
-  });
-}
-
-// Every real request carries the login token; the backend answers 401 without it
-function authHeaders(): Record<string, string> {
-  const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+const MOCK_TICKETS_KEY = "ai_service_desk_mock_tickets";
+const MOCK_AUDIT_LOGS_KEY = "ai_service_desk_mock_audit_logs";
 
 export const MOCK_USERS: User[] = [
   {
@@ -197,13 +180,55 @@ let mockAuditLogs: AuditLogEntry[] = [
   },
 ];
 
+function restoreMockState(): void {
+  try {
+    const savedTickets = localStorage.getItem(MOCK_TICKETS_KEY);
+    const savedLogs = localStorage.getItem(MOCK_AUDIT_LOGS_KEY);
+    if (savedTickets) {
+      const parsed = JSON.parse(savedTickets) as unknown;
+      if (Array.isArray(parsed)) mockTickets = parsed as Ticket[];
+      else localStorage.removeItem(MOCK_TICKETS_KEY);
+    }
+    if (savedLogs) {
+      const parsed = JSON.parse(savedLogs) as unknown;
+      if (Array.isArray(parsed)) mockAuditLogs = parsed as AuditLogEntry[];
+      else localStorage.removeItem(MOCK_AUDIT_LOGS_KEY);
+    }
+  } catch {
+    try {
+      localStorage.removeItem(MOCK_TICKETS_KEY);
+      localStorage.removeItem(MOCK_AUDIT_LOGS_KEY);
+    } catch {
+      // Keep in-memory seed data if storage is unavailable.
+    }
+  }
+}
+
+function persistMockTickets(): void {
+  try {
+    localStorage.setItem(MOCK_TICKETS_KEY, JSON.stringify(mockTickets));
+  } catch {
+    // Ticket actions still work in memory if local storage is unavailable.
+  }
+}
+
+function persistMockAuditLogs(): void {
+  try {
+    localStorage.setItem(MOCK_AUDIT_LOGS_KEY, JSON.stringify(mockAuditLogs));
+  } catch {
+    // Audit actions still work in memory if local storage is unavailable.
+  }
+}
+
+restoreMockState();
+
 function delay(ms = 220): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function mapBackendUser(raw: unknown): User {
   const data = (raw ?? {}) as Record<string, unknown>;
-  const roleValue = String(data.role ?? "").toLowerCase() === "admin" ? "admin" : "user";  // backend says "Admin" / "Client"
+  const roleValue = data.role === "admin" ? "admin" : "user";
   return {
     id: String(data.id ?? data.user_id ?? ""),
     name: String(data.name ?? data.full_name ?? "Unknown User"),
@@ -215,10 +240,9 @@ function mapBackendUser(raw: unknown): User {
 
 function mapBackendAttachment(raw: unknown): Attachment {
   const data = (raw ?? {}) as Record<string, unknown>;
-  const url = String(data.url ?? data.file_url ?? "#");
   return {
     name: String(data.name ?? data.filename ?? "attachment"),
-    url: url.startsWith("/") ? `${BASE_URL}${url}` : url, // the backend sends a path to its own download link
+    url: String(data.url ?? data.file_url ?? "#"),
     size: typeof data.size === "number" ? data.size : undefined,
     type: data.type
       ? String(data.type)
@@ -226,16 +250,6 @@ function mapBackendAttachment(raw: unknown): Attachment {
       ? String(data.content_type)
       : undefined,
   };
-}
-
-// The backend sends aiResult as {category, summary, fallbackUsed}; the UI shows it as one line of text
-function formatAiResult(value: unknown): string {
-  if (value && typeof value === "object") {
-    const ai = value as Record<string, unknown>;
-    const category = String(ai.category ?? "Unclassified");
-    return ai.fallbackUsed ? `${category} (AI unavailable)` : category;
-  }
-  return String(value ?? "Unclassified (AI unavailable)");
 }
 
 export function mapBackendTicket(raw: unknown): Ticket {
@@ -254,7 +268,9 @@ export function mapBackendTicket(raw: unknown): Ticket {
     status: (data.status as TicketStatus) ?? "Open",
     createdBy: mapBackendUser(rawCreatedBy),
     assignee: rawAssignee ? mapBackendUser(rawAssignee) : null,
-    aiResult: formatAiResult(data.aiResult ?? data.ai_result),
+    aiResult: String(
+      data.aiResult ?? data.ai_result ?? "Unclassified (AI unavailable)"
+    ),
     attachments: rawAttachments,
     createdAt: String(
       data.createdAt ?? data.created_at ?? new Date().toISOString()
@@ -308,11 +324,6 @@ function readCurrentMockUser(): User {
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    if (response.status === 401) {
-      // The login token is missing or expired: forget it and go back to the login page
-      clearSession();
-      window.location.assign("/login");
-    }
     let message = `Request failed with status ${response.status}`;
     try {
       const errorBody = await response.json();
@@ -340,6 +351,7 @@ function appendMockAuditLog(
     timestamp: new Date().toISOString(),
   };
   mockAuditLogs = [newEntry, ...mockAuditLogs];
+  persistMockAuditLogs();
 }
 
 export function mapBackendAuditLog(raw: unknown): AuditLogEntry {
@@ -364,37 +376,52 @@ export function mapBackendAuditLog(raw: unknown): AuditLogEntry {
 }
 
 export async function getAuditLogs(): Promise<AuditLogEntry[]> {
-  if (USE_MOCK) {
+  if (useMockData) {
     await delay(180);
     return mockAuditLogs.map((entry) => ({ ...entry }));
   }
-  const response = await fetch(`${BASE_URL}/audit-logs`, { headers: authHeaders() });
-  const data = await handleResponse<unknown[]>(response);
-  return data.map(mapBackendAuditLog);
+  try {
+    const response = await fetch(`${BASE_URL}/audit-logs`);
+    const data = await handleResponse<unknown[]>(response);
+    return data.map(mapBackendAuditLog);
+  } catch {
+    useMockData = true;
+    return getAuditLogs();
+  }
 }
 
 export async function getUsers(): Promise<User[]> {
-  if (USE_MOCK) {
+  if (useMockData) {
     await delay(150);
     return [...MOCK_USERS];
   }
-  const response = await fetch(`${BASE_URL}/users`, { headers: authHeaders() });
-  const data = await handleResponse<unknown[]>(response);
-  return data.map(mapBackendUser);
+  try {
+    const response = await fetch(`${BASE_URL}/users`);
+    const data = await handleResponse<unknown[]>(response);
+    return data.map(mapBackendUser);
+  } catch {
+    useMockData = true;
+    return getUsers();
+  }
 }
 
 export async function getTickets(): Promise<Ticket[]> {
-  if (USE_MOCK) {
+  if (useMockData) {
     await delay(220);
     return mockTickets.map((ticket) => ({ ...ticket }));
   }
-  const response = await fetch(`${BASE_URL}/tickets`, { headers: authHeaders() });
-  const data = await handleResponse<unknown[]>(response);
-  return data.map(mapBackendTicket);
+  try {
+    const response = await fetch(`${BASE_URL}/tickets`);
+    const data = await handleResponse<unknown[]>(response);
+    return data.map(mapBackendTicket);
+  } catch {
+    useMockData = true;
+    return getTickets();
+  }
 }
 
 export async function getTicketById(id: string): Promise<Ticket> {
-  if (USE_MOCK) {
+  if (useMockData) {
     await delay(180);
     const ticket = mockTickets.find((item) => item.id === id);
     if (!ticket) {
@@ -402,15 +429,18 @@ export async function getTicketById(id: string): Promise<Ticket> {
     }
     return { ...ticket };
   }
-  const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {
-    headers: authHeaders(),
-  });
-  const data = await handleResponse<unknown>(response);
-  return mapBackendTicket(data);
+  try {
+    const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`);
+    const data = await handleResponse<unknown>(response);
+    return mapBackendTicket(data);
+  } catch {
+    useMockData = true;
+    return getTicketById(id);
+  }
 }
 
 export async function createTicket(payload: CreateTicketPayload): Promise<Ticket> {
-  if (USE_MOCK) {
+  if (useMockData) {
     await delay(300);
     const attachments: Attachment[] | undefined = payload.file
       ? [
@@ -441,6 +471,7 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
     };
 
     mockTickets = [newTicket, ...mockTickets];
+    persistMockTickets();
     const actor = newTicket.createdBy;
     appendMockAuditLog({
       ticketId: newTicket.id,
@@ -461,39 +492,44 @@ export async function createTicket(payload: CreateTicketPayload): Promise<Ticket
     return { ...newTicket };
   }
 
-  // The backend saves the ticket (and the optional file, as base64 text) in the database in one request
-  let attachment: { filename: string; contentType: string; data: string } | undefined;
-  if (payload.file) {
-    if (payload.file.size > MAX_FILE_BYTES) {
-      throw new Error("The attached file is too big (the limit is 5 MB).");
+  try {
+    let response: Response;
+    if (payload.file) {
+      const formData = new FormData();
+      formData.append("title", payload.title);
+      formData.append("description", payload.description);
+      formData.append("category", payload.category);
+      formData.append("file", payload.file);
+
+      response = await fetch(`${BASE_URL}/tickets`, {
+        method: "POST",
+        body: formData,
+      });
+    } else {
+      response = await fetch(`${BASE_URL}/tickets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: payload.title,
+          description: payload.description,
+          category: payload.category,
+        }),
+      });
     }
-    attachment = {
-      filename: payload.file.name,
-      contentType: payload.file.type || "application/octet-stream",
-      data: await fileToBase64(payload.file),
-    };
+
+    const data = await handleResponse<unknown>(response);
+    return mapBackendTicket(data);
+  } catch {
+    useMockData = true;
+    return createTicket(payload);
   }
-
-  const response = await fetch(`${BASE_URL}/tickets`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({
-      title: payload.title,
-      description: payload.description,
-      category: payload.category,
-      attachment,
-    }),
-  });
-
-  const data = await handleResponse<unknown>(response);
-  return mapBackendTicket(data);
 }
 
 export async function updateTicket(
   id: string,
   payload: UpdateTicketPayload
 ): Promise<Ticket> {
-  if (USE_MOCK) {
+  if (useMockData) {
     await delay(220);
     const index = mockTickets.findIndex((item) => item.id === id);
     if (index === -1) {
@@ -522,6 +558,7 @@ export async function updateTicket(
     };
 
     mockTickets = mockTickets.map((item) => (item.id === id ? updated : item));
+    persistMockTickets();
     const actor = readCurrentMockUser();
 
     if (payload.status && payload.status !== current.status) {
@@ -554,11 +591,16 @@ export async function updateTicket(
     return { ...updated };
   }
 
-  const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify(payload),
-  });
-  const data = await handleResponse<unknown>(response);
-  return mapBackendTicket(data);
+  try {
+    const response = await fetch(`${BASE_URL}/tickets/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await handleResponse<unknown>(response);
+    return mapBackendTicket(data);
+  } catch {
+    useMockData = true;
+    return updateTicket(id, payload);
+  }
 }

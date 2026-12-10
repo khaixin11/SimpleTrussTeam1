@@ -2,7 +2,7 @@ from psycopg import errors
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
-from models import Ticket, User
+from models import AuditLog, Ticket, User
 
 # A ticket joined with its assignee (u) and the person who opened it (c), so one query returns everything
 TICKET_SELECT = """SELECT t.*, u.name AS u_name, u.role AS u_role, u.email AS u_email, u.password_hash AS u_hash,
@@ -31,7 +31,14 @@ class PostgresRepository:
             email TEXT NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'Client' CHECK (role IN ('Admin', 'Client')),
+            department TEXT,
+            phone TEXT,
+            job_title TEXT,
+            bio TEXT,
+            avatar_url TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        for column in ("department", "phone", "job_title", "bio", "avatar_url"):  # for users tables made before the profile details existed
+            self.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {column} TEXT")
         self.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower ON users (lower(email))")  # one account per email, any letter case
         self.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
@@ -42,12 +49,15 @@ class PostgresRepository:
             title TEXT NOT NULL,
             description TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT 'Others',
-            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed')),
+            status TEXT NOT NULL CHECK (status IN ('Open', 'In Progress', 'Completed', 'Closed')),
             created_by BIGINT NOT NULL REFERENCES users(id),
             assignee_id BIGINT REFERENCES users(id),
             ai_result JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
         self.execute("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'Others'")  # for tickets tables made before category existed
+        # for tickets tables made before the Closed status existed: swap the status rule for the new one
+        self.execute("ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_status_check")
+        self.execute("ALTER TABLE tickets ADD CONSTRAINT tickets_status_check CHECK (status IN ('Open', 'In Progress', 'Completed', 'Closed'))")
         # Files attached to tickets; the file itself is stored in the data column (deleted together with its ticket)
         self.execute("""CREATE TABLE IF NOT EXISTS attachments (
             id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -57,6 +67,20 @@ class PostgresRepository:
             size INTEGER NOT NULL,
             data BYTEA NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        # Audit log of ticket activity; kept even if a ticket is deleted so history is never lost
+        self.execute("""CREATE TABLE IF NOT EXISTS audit_logs (
+            id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ticket_id TEXT NOT NULL,
+            ticket_title TEXT NOT NULL,
+            ticket_owner_id BIGINT REFERENCES users(id),
+            action TEXT NOT NULL CHECK (action IN ('CREATED', 'STATUS_CHANGED', 'ASSIGNED', 'CLOSED', 'AI_TRIAGED', 'DELETED')),
+            actor_id BIGINT REFERENCES users(id),
+            actor_name TEXT NOT NULL,
+            actor_role TEXT NOT NULL CHECK (actor_role IN ('admin', 'user')),
+            details TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_owner_idx ON audit_logs (ticket_owner_id)")
+        self.execute("CREATE INDEX IF NOT EXISTS audit_logs_actor_idx ON audit_logs (actor_id)")
 
     # Close the connections (used by the tests)
     def close(self):
@@ -84,7 +108,10 @@ class PostgresRepository:
 
     # Turn a users row into a User object (ids are strings in the API)
     def row_to_user(self, row):
-        return User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user = User(str(row["id"]), row["name"], row["role"], row["email"], row["password_hash"])
+        user.department, user.phone, user.job_title = row["department"], row["phone"], row["job_title"]
+        user.bio, user.avatar_url = row["bio"], row["avatar_url"]
+        return user
 
     # Turn a joined ticket row into a Ticket object, including its assignee
     def row_to_ticket(self, row):
@@ -96,6 +123,21 @@ class PostgresRepository:
         ticket.status = row["status"]
         ticket.created_at = row["created_at"].isoformat()
         return ticket
+
+    # Turn an audit_logs row into an AuditLog object
+    def row_to_audit_log(self, row):
+        return AuditLog(
+            id=str(row["id"]),
+            ticket_id=row["ticket_id"],
+            ticket_title=row["ticket_title"],
+            action=row["action"],
+            actor_name=row["actor_name"],
+            actor_role=row["actor_role"],
+            details=row["details"],
+            ticket_owner_id=row["ticket_owner_id"],
+            actor_id=row["actor_id"],
+            timestamp=row["created_at"].isoformat(),
+        )
 
     # Return every user
     def get_all_users(self):
@@ -127,6 +169,20 @@ class PostgresRepository:
     # Change a user's role ("Admin" or "Client")
     def update_user_role(self, user_id, role):
         self.execute("UPDATE users SET role = %s WHERE id = %s", (role, user_id))
+
+    # Save a user's name, email and profile details; ValueError if the new email belongs to someone else
+    def update_user_profile(self, user):
+        try:
+            self.execute(
+                "UPDATE users SET name = %s, email = %s, department = %s, phone = %s, job_title = %s, bio = %s, avatar_url = %s WHERE id = %s",
+                (user.name, user.email, user.department, user.phone, user.job_title, user.bio, user.avatar_url, user.id),
+            )
+        except errors.UniqueViolation:
+            raise ValueError("Email is already registered")
+
+    # Save a new password hash for a user
+    def update_user_password(self, user_id, password_hash):
+        self.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
 
     # Insert a new ticket (id is None) or update an existing one
     def save_ticket(self, ticket):
@@ -170,6 +226,11 @@ class PostgresRepository:
             rows = self.query(TICKET_SELECT + " WHERE t.created_by = %s ORDER BY t.id DESC", (created_by,))
         return self.attach_files([self.row_to_ticket(row) for row in rows])
 
+    # Delete a ticket (its files go with it)
+    def delete_ticket(self, id):
+        if self.valid_id(id):
+            self.execute("DELETE FROM tickets WHERE id = %s", (id,))
+
     # Store a file for a ticket and return its id
     def save_attachment(self, ticket_id, filename, content_type, data):
         return self.insert(
@@ -196,6 +257,10 @@ class PostgresRepository:
     def delete_token(self, token):
         self.execute("DELETE FROM sessions WHERE token = %s", (token,))
 
+    # Log a user out everywhere except the login with this token (used after a password change)
+    def delete_other_tokens(self, user_id, keep_token):
+        self.execute("DELETE FROM sessions WHERE user_id = %s AND token <> %s", (user_id, keep_token))
+
     # Return the user a still-valid login belongs to, or None
     def get_user_by_token(self, token):
         rows = self.query(
@@ -203,3 +268,43 @@ class PostgresRepository:
             (token,),
         )
         return self.row_to_user(rows[0]) if rows else None
+
+    # Store one audit log entry and give it its id
+    def save_audit_log(self, entry):
+        owner_id = entry.ticket_owner_id if self.valid_id(entry.ticket_owner_id) else None
+        actor_id = entry.actor_id if self.valid_id(entry.actor_id) else None
+        new_id = self.insert(
+            """INSERT INTO audit_logs
+                (ticket_id, ticket_title, ticket_owner_id, action, actor_id, actor_name, actor_role, details, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (
+                entry.ticket_id,
+                entry.ticket_title,
+                owner_id,
+                entry.action,
+                actor_id,
+                entry.actor_name,
+                entry.actor_role,
+                entry.details,
+                entry.timestamp,
+            ),
+        )
+        entry.id = str(new_id)
+        return entry
+
+    # Number of audit log entries stored (used once to backfill pre-existing tickets)
+    def count_audit_logs(self):
+        return self.query("SELECT COUNT(*) AS count FROM audit_logs")[0]["count"]
+
+    # Return audit logs newest first: all entries for an Admin (user_id=None), or only entries for this Client's tickets/actions
+    def get_audit_logs(self, user_id=None):
+        if user_id is None:
+            rows = self.query("SELECT * FROM audit_logs ORDER BY id DESC")
+        else:
+            if not self.valid_id(user_id):
+                return []
+            rows = self.query(
+                "SELECT * FROM audit_logs WHERE ticket_owner_id = %s OR actor_id = %s ORDER BY id DESC",
+                (user_id, user_id),
+            )
+        return [self.row_to_audit_log(row) for row in rows]

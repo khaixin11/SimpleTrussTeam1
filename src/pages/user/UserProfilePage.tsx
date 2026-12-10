@@ -1,18 +1,10 @@
-import {
-  CameraOutlined,
-  DeleteOutlined,
-  LockOutlined,
-  MailOutlined,
-  PhoneOutlined,
-  UserOutlined,
-} from "@ant-design/icons";
+import { LockOutlined, UploadOutlined } from "@ant-design/icons";
 import {
   App,
   Avatar,
   Button,
   Card,
   Col,
-  Collapse,
   Form,
   Input,
   Row,
@@ -21,6 +13,7 @@ import {
   Tag,
   Typography,
   Upload,
+  theme,
 } from "antd";
 import { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
@@ -36,51 +29,38 @@ interface ProfileFormValues {
   confirmNewPassword?: string;
 }
 
-const DEPARTMENT_OPTIONS = [
+const DEPARTMENTS = [
   "Engineering",
   "IT Operations",
   "Product",
-  "Product Design",
-  "Infrastructure",
-  "HR",
-  "Finance",
-  "General",
-].map((dept) => ({ value: dept, label: dept }));
+  "Customer Support",
+  "Administration",
+];
 
 export function UserProfilePage() {
   const { user, updateProfile } = useAuth();
   const { message } = App.useApp();
+  const { token } = theme.useToken();
   const [form] = Form.useForm<ProfileFormValues>();
+  const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl);
+  const [showPasswordFields, setShowPasswordFields] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const initials = (user?.name ?? "U")
-    .split(" ")
+    .split(/\s+/)
+    .filter(Boolean)
     .map((part) => part[0])
-    .join("")
     .slice(0, 2)
+    .join("")
     .toUpperCase();
 
   function handleAvatarUpload(file: File): boolean {
-    const isImage = file.type.startsWith("image/");
-    if (!isImage) {
-      message.error("Please select an image file (PNG, JPG, etc.).");
-      return false;
-    }
-
     const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      if (!dataUrl) return;
-      await updateProfile({ avatarUrl: dataUrl });
-      message.success("Profile photo updated");
+    reader.onload = () => {
+      if (typeof reader.result === "string") setAvatarUrl(reader.result);
     };
     reader.readAsDataURL(file);
     return false;
-  }
-
-  async function handleRemovePhoto() {
-    await updateProfile({ avatarUrl: "" });
-    message.success("Profile photo removed");
   }
 
   async function handleSubmit(values: ProfileFormValues) {
@@ -89,23 +69,28 @@ export function UserProfilePage() {
       await updateProfile({
         name: values.name,
         email: values.email,
+        avatarUrl,
         jobTitle: values.jobTitle,
         department: values.department,
         phone: values.phone,
         bio: values.bio,
-      });
-      form.setFieldsValue({
-        newPassword: "",
-        confirmNewPassword: "",
+        newPassword: values.newPassword,
       });
       message.success("Profile updated successfully!");
-    } catch (err) {
+      setShowPasswordFields(false);
+      form.setFieldsValue({ newPassword: undefined, confirmNewPassword: undefined });
+    } catch (error) {
       message.error(
-        err instanceof Error ? err.message : "Failed to update profile."
+        error instanceof Error ? error.message : "Failed to update profile."
       );
     } finally {
       setSaving(false);
     }
+  }
+
+  function cancelPasswordChange() {
+    form.setFieldsValue({ newPassword: undefined, confirmNewPassword: undefined });
+    setShowPasswordFields(false);
   }
 
   return (
@@ -115,84 +100,60 @@ export function UserProfilePage() {
           Edit Profile
         </Typography.Title>
         <Typography.Text type="secondary">
-          Manage your profile photo, contact details, and account security.
+          Update your contact information and account preferences.
         </Typography.Text>
       </div>
 
       <Row gutter={[24, 24]} align="top">
         <Col xs={24} md={8}>
-          <Card style={{ borderRadius: 12, textAlign: "center" }}>
+          <Card style={{ textAlign: "center" }}>
             <Space direction="vertical" size="middle" style={{ width: "100%" }}>
               <Avatar
-                size={96}
-                src={user?.avatarUrl}
-                style={{
-                  backgroundColor: "#eef2ff",
-                  color: "#4338ca",
-                  fontSize: 32,
-                  fontWeight: 700,
-                }}
+                size={104}
+                src={avatarUrl}
+                style={{ backgroundColor: token.colorPrimaryBg, color: token.colorPrimary, fontSize: 32 }}
               >
                 {initials}
               </Avatar>
-
               <Space wrap style={{ justifyContent: "center" }}>
                 <Upload
                   showUploadList={false}
                   accept="image/*"
                   beforeUpload={handleAvatarUpload}
                 >
-                  <Button icon={<CameraOutlined />}>
-                    Change Profile Photo
-                  </Button>
+                  <Button icon={<UploadOutlined />}>Upload Photo</Button>
                 </Upload>
-                {user?.avatarUrl && (
-                  <Button
-                    danger
-                    icon={<DeleteOutlined />}
-                    onClick={() => void handleRemovePhoto()}
-                  >
-                    Remove Photo
-                  </Button>
+                {avatarUrl && (
+                  <Button onClick={() => setAvatarUrl(undefined)}>Remove</Button>
                 )}
               </Space>
-
               <div>
-                <Typography.Title level={5} style={{ margin: "4px 0 2px" }}>
+                <Typography.Title level={4} style={{ margin: "4px 0" }}>
                   {user?.name}
                 </Typography.Title>
-                {user?.jobTitle && (
-                  <Typography.Text
-                    type="secondary"
-                    style={{ display: "block", fontSize: 13 }}
-                  >
-                    {user.jobTitle}
-                  </Typography.Text>
-                )}
-                {user?.department && (
-                  <Typography.Text
-                    type="secondary"
-                    style={{ display: "block", fontSize: 13 }}
-                  >
-                    {user.department}
-                  </Typography.Text>
-                )}
-                <Tag
-                  color={user?.role === "admin" ? "purple" : "blue"}
-                  style={{ marginTop: 8 }}
-                >
-                  {user?.role === "admin" ? "Admin" : "User"}
-                </Tag>
+                <Typography.Text type="secondary">
+                  {user?.jobTitle || "Job title not set"}
+                </Typography.Text>
+                <br />
+                <Typography.Text type="secondary">
+                  {user?.department || "Department not set"}
+                </Typography.Text>
+                <div style={{ marginTop: 12 }}>
+                  <Tag color={user?.role === "admin" ? "purple" : "blue"}>
+                    {user?.role === "admin" ? "Admin" : "User"}
+                  </Tag>
+                </div>
               </div>
             </Space>
           </Card>
         </Col>
 
         <Col xs={24} md={16}>
-          <Card title="Profile Details" style={{ borderRadius: 12 }}>
+          <Card title="Account & Profile Settings">
             <Form<ProfileFormValues>
               form={form}
               layout="vertical"
+              autoComplete="off"
               initialValues={{
                 name: user?.name ?? "",
                 email: user?.email ?? "",
@@ -203,134 +164,93 @@ export function UserProfilePage() {
               }}
               onFinish={handleSubmit}
             >
-              <Row gutter={16}>
-                <Col xs={24} sm={12}>
-                  <Form.Item
-                    name="name"
-                    label="Full Name"
-                    rules={[
-                      { required: true, message: "Full name is required." },
-                      { whitespace: true, message: "Full name cannot be blank." },
-                    ]}
-                  >
-                    <Input
-                      prefix={<UserOutlined style={{ color: "#94a3b8" }} />}
-                      disabled={saving}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="email" label="Email Address">
-                    <Input
-                      prefix={<MailOutlined style={{ color: "#94a3b8" }} />}
-                      disabled
-                    />
-                  </Form.Item>
-                </Col>
-              </Row>
+              <Form.Item
+                name="name"
+                label="Full Name"
+                rules={[
+                  { required: true, message: "Full name is required." },
+                  { whitespace: true, message: "Full name cannot be blank." },
+                ]}
+              >
+                <Input disabled={saving} />
+              </Form.Item>
 
-              <Row gutter={16}>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="jobTitle" label="Job Title">
-                    <Input
-                      placeholder="e.g., Software Engineer"
-                      disabled={saving}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col xs={24} sm={12}>
-                  <Form.Item name="department" label="Department">
-                    <Select
-                      allowClear
-                      placeholder="Select department"
-                      options={DEPARTMENT_OPTIONS}
-                      disabled={saving}
-                    />
-                  </Form.Item>
-                </Col>
-              </Row>
+              <Form.Item name="email" label="Email Address">
+                <Input disabled autoComplete="off" />
+              </Form.Item>
+
+              <Form.Item name="jobTitle" label="Job Title">
+                <Input placeholder="e.g. Software Developer" disabled={saving} />
+              </Form.Item>
+
+              <Form.Item name="department" label="Department">
+                <Select
+                  allowClear
+                  placeholder="Select department"
+                  disabled={saving}
+                  options={DEPARTMENTS.map((department) => ({
+                    value: department,
+                    label: department,
+                  }))}
+                />
+              </Form.Item>
 
               <Form.Item name="phone" label="Phone Number">
                 <Input
-                  prefix={<PhoneOutlined style={{ color: "#94a3b8" }} />}
+                  autoComplete="tel"
                   placeholder="+60 12-345 6789"
                   disabled={saving}
                 />
               </Form.Item>
 
-              <Form.Item name="bio" label="Short Bio / Notes">
-                <Input.TextArea
-                  rows={3}
-                  placeholder="Tell your team a bit about your role or support preferences..."
-                  disabled={saving}
-                />
+              <Form.Item name="bio" label="Bio / Notes">
+                <Input.TextArea rows={3} disabled={saving} />
               </Form.Item>
 
-              <Collapse
-                ghost
-                style={{ marginBottom: 16 }}
-                items={[
-                  {
-                    key: "password",
-                    label: (
-                      <Space size={6}>
-                        <LockOutlined />
-                        <span>Change Password (Optional)</span>
-                      </Space>
-                    ),
-                    children: (
-                      <Row gutter={16}>
-                        <Col xs={24} sm={12}>
-                          <Form.Item
-                            name="newPassword"
-                            label="New Password"
-                            rules={[
-                              {
-                                min: 6,
-                                message:
-                                  "Password must be at least 6 characters.",
-                              },
-                            ]}
-                          >
-                            <Input.Password
-                              placeholder="At least 6 characters"
-                              disabled={saving}
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col xs={24} sm={12}>
-                          <Form.Item
-                            name="confirmNewPassword"
-                            label="Confirm New Password"
-                            dependencies={["newPassword"]}
-                            rules={[
-                              ({ getFieldValue }) => ({
-                                validator(_, value) {
-                                  const nextPwd = getFieldValue("newPassword");
-                                  if (!nextPwd && !value) {
-                                    return Promise.resolve();
-                                  }
-                                  if (nextPwd === value) {
-                                    return Promise.resolve();
-                                  }
-                                  return Promise.reject(
-                                    new Error("Passwords do not match.")
-                                  );
-                                },
-                              }),
-                            ]}
-                          >
-                            <Input.Password
-                              placeholder="Re-enter new password"
-                              disabled={saving}
-                            />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                    ),
-                  },
-                ]}
-              />
+              <Form.Item>
+                {showPasswordFields ? (
+                  <Space direction="vertical" style={{ width: "100%" }}>
+                    <Form.Item
+                      name="newPassword"
+                      label="New Password"
+                      rules={[
+                        { required: true, message: "Enter a new password." },
+                        { min: 6, message: "Password must be at least 6 characters." },
+                      ]}
+                    >
+                      <Input.Password autoComplete="new-password" disabled={saving} />
+                    </Form.Item>
+                    <Form.Item
+                      name="confirmNewPassword"
+                      label="Confirm New Password"
+                      dependencies={["newPassword"]}
+                      rules={[
+                        { required: true, message: "Confirm your new password." },
+                        ({ getFieldValue }) => ({
+                          validator(_, value) {
+                            if (!value || getFieldValue("newPassword") === value) {
+                              return Promise.resolve();
+                            }
+                            return Promise.reject(new Error("Passwords do not match."));
+                          },
+                        }),
+                      ]}
+                    >
+                      <Input.Password autoComplete="new-password" disabled={saving} />
+                    </Form.Item>
+                    <Button onClick={cancelPasswordChange} disabled={saving}>
+                      Cancel
+                    </Button>
+                  </Space>
+                ) : (
+                  <Button
+                    icon={<LockOutlined />}
+                    onClick={() => setShowPasswordFields(true)}
+                  >
+                    Change Password
+                  </Button>
+                )}
+              </Form.Item>
 
               <Form.Item style={{ marginBottom: 0 }}>
                 <Button type="primary" htmlType="submit" loading={saving}>

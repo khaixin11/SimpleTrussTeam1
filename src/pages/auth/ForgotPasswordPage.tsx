@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, MailOutlined } from "@ant-design/icons";
-import { Button, Card, Form, Input, Result, Typography } from "antd";
+import { Button, Card, Form, Input, Result, Typography, theme } from "antd";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -8,6 +8,7 @@ interface ForgotPasswordValues {
 }
 
 export function ForgotPasswordPage() {
+  const { token } = theme.useToken();
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
 
   function handleSubmit(values: ForgotPasswordValues) {
@@ -18,7 +19,7 @@ export function ForgotPasswordPage() {
     <div
       style={{
         minHeight: "100vh",
-        background: "#f5f5f5",
+        background: token.colorBgLayout,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -78,7 +79,7 @@ export function ForgotPasswordPage() {
                 ]}
               >
                 <Input
-                  prefix={<MailOutlined style={{ color: "#94a3b8" }} />}
+                  prefix={<MailOutlined style={{ color: token.colorTextSecondary }} />}
                   placeholder="you@company.com"
                   size="large"
                 />

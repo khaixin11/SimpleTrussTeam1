@@ -10,6 +10,7 @@ import {
   Table,
   Tag,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,6 +37,7 @@ const ACTION_OPTIONS: { value: "ALL" | AuditAction; label: string }[] = [
 
 export function AuditLogPage() {
   const { user } = useAuth();
+  const { token } = theme.useToken();
   const isAdmin = user?.role === "admin";
 
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -103,7 +105,7 @@ export function AuditLogPage() {
       title: "Timestamp",
       dataIndex: "timestamp",
       key: "timestamp",
-      width: 185,
+      width: 190,
       render: (ts: string) => new Date(ts).toLocaleString(),
     },
     {
@@ -112,7 +114,7 @@ export function AuditLogPage() {
       key: "ticketId",
       width: 110,
       render: (ticketId: string) => (
-        <Typography.Text code>{ticketId}</Typography.Text>
+        <Tag style={{ whiteSpace: "nowrap", marginInlineEnd: 0 }}>{ticketId}</Tag>
       ),
     },
     {
@@ -130,7 +132,7 @@ export function AuditLogPage() {
       key: "details",
       onCell: () => ({
         style: {
-          minWidth: 260,
+          minWidth: 220,
           wordBreak: "normal",
           overflowWrap: "break-word",
         },
@@ -148,17 +150,14 @@ export function AuditLogPage() {
       title: "Performed By",
       dataIndex: "actorName",
       key: "actorName",
-      width: 210,
+      width: 230,
       render: (actorName: string, record) => (
-        <Space size={8} wrap={false}>
-          <span style={{ whiteSpace: "nowrap" }}>{actorName}</span>
-          <Tag
-            color={record.actorRole === "admin" ? "purple" : "blue"}
-            style={{ margin: 0 }}
-          >
+        <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+          <span>{actorName}</span>
+          <Tag color={record.actorRole === "admin" ? "purple" : "blue"}>
             {record.actorRole}
           </Tag>
-        </Space>
+        </div>
       ),
     },
   ];
@@ -194,14 +193,14 @@ export function AuditLogPage() {
       )}
 
       <Card
-        style={{ borderRadius: 12, border: "1px solid #f0f0f0" }}
+        style={{ borderRadius: 12, border: `1px solid ${token.colorBorderSecondary}` }}
         styles={{ body: { padding: 0 } }}
       >
         {isAdmin && (
           <div
             style={{
               padding: "14px 16px",
-              borderBottom: "1px solid #f0f0f0",
+              borderBottom: `1px solid ${token.colorBorderSecondary}`,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
@@ -232,7 +231,6 @@ export function AuditLogPage() {
           dataSource={filteredLogs}
           loading={loading}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
-          scroll={{ x: 880 }}
           locale={{
             emptyText: (
               <Empty
