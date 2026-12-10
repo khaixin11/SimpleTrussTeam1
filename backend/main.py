@@ -10,6 +10,7 @@ from ticket_service import TicketService
 from auth_service import AuthService
 from auth_controller import AuthController
 from controller import TicketController
+from ai_controller import AIController
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))  # reads backend/.env if it exists (DATABASE_URL, ADMIN_EMAIL, ...)
 
@@ -41,3 +42,4 @@ controller = TicketController(ticket_service, auth_controller.current_user)
 
 app.include_router(controller.router)
 app.include_router(auth_controller.router)
+app.include_router(AIController().router)
