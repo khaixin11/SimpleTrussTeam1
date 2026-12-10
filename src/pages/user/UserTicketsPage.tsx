@@ -107,8 +107,10 @@ export function UserTicketsPage() {
       title: "ID",
       dataIndex: "id",
       key: "id",
-      width: 95,
-      render: (id: string) => <Typography.Text code>{id}</Typography.Text>,
+      width: 115,
+      render: (id: string) => (
+        <Tag style={{ whiteSpace: "nowrap", margin: 0 }}>{id}</Tag>
+      ),
     },
     {
       title: "Title",
